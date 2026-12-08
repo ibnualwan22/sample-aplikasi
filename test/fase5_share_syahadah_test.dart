@@ -18,21 +18,21 @@ void main() {
 
   testWidgets('QuranShareScreen displays ayat, translation, ref, and controls',
       (tester) async {
-    const templates = [
-      ShareAyatTemplate(
-        id: 'tpl-1',
-        nama: 'Hijau Senja',
-        fontArab: 'Amiri',
-        fontTerjemah: 'Roboto',
-        warnaTeks: Colors.white,
-        warnaTerjemah: Color(0xFFE5E7EB),
-        overlayGelap: 0.3,
-        posisiDefault: 'center',
-      ),
-    ];
+    final remoteTpl = ShareAyatTemplate.fromJson({
+      'id': 'tpl-1',
+      'nama': 'Hijau Senja',
+      'fontArab': 'Amiri',
+      'fontArabFamily': 'Amiri',
+      'fontTerjemah': 'Roboto',
+      'fontTerjemahFamily': 'Roboto',
+      'warnaTeks': '#FFFFFF',
+      'warnaTerjemah': '#E5E7EB',
+      'overlayGelap': 0.3,
+    });
+    final templates = [remoteTpl];
 
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: QuranShareScreen(
           surah: 94,
           ayah: 5,
@@ -57,6 +57,18 @@ void main() {
     final controlsScrollable = find.byWidgetPredicate(
       (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
     ).last;
+    await tester.tap(find.text('Terjemahan'));
+    await tester.pump();
+    await tester.tap(find.text('Referensi'));
+    await tester.pump();
+
+    await tester.scrollUntilVisible(
+      find.text('Lebar Maksimal'),
+      80,
+      scrollable: controlsScrollable,
+    );
+    expect(find.text('Lebar Maksimal'), findsOneWidget);
+
     await tester.scrollUntilVisible(
       find.text('Atas'),
       80,
