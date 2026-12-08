@@ -1,6 +1,5 @@
 import '../widgets/prayer_schedule_sheet.dart';
 import '../widgets/markaz_components.dart';
-import 'calendar_screen.dart';
 import '../theme/markaz_theme.dart';
 import '../siakad/api.dart';
 import '../siakad/features.dart';
@@ -19,7 +18,6 @@ import 'article_list_screen.dart';
 import 'kiblat_screen.dart';
 import 'siakad_portal_screen.dart';
 import 'tafsir_screen.dart';
-import 'quran_screen.dart';
 import 'article_detail_screen.dart';
 import 'public_pengumuman_screen.dart';
 import '../data/articles.dart';
@@ -46,13 +44,15 @@ class HomeScreen extends StatefulWidget {
       {super.key,
       this.santriLoggedIn = false,
       this.onOpenSiakad,
+      this.onOpenFeature,
       this.onOpenResults,
-      this.onOpenCalendar,
-      this.onOpenQuran});
+      this.onSantriLoaded});
   // Diisi MainLayout dari status login portal SIAKAD; dipakai untuk
   // memuat ulang kartu santri saat login/logout lewat portal.
   final bool santriLoggedIn;
-  final VoidCallback? onOpenSiakad, onOpenResults, onOpenCalendar, onOpenQuran;
+  final VoidCallback? onOpenSiakad, onOpenResults;
+  final void Function(String featureTitle)? onOpenFeature;
+  final void Function(Json? me)? onSantriLoaded;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -71,9 +71,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   DateTime? _nextPrayerDt;
   Timer? _timer;
-
-  // Batch 1.0.6+7 butir 8: grid menu ciut (8 card) / melebar (semua).
-  bool _menuExpanded = false;
 
   // Butir 7: carousel artikel (5 terbaru, auto-slide 5 detik).
   List<dynamic> _artikelCarousel = [];
@@ -313,6 +310,7 @@ class _HomeScreenState extends State<HomeScreen>
         _santriMe = me;
         _santriStatus = status;
       });
+      widget.onSantriLoaded?.call(me);
     } catch (_) {}
   }
 
@@ -679,11 +677,15 @@ class _HomeScreenState extends State<HomeScreen>
     final loggedIn = _santriMe != null || widget.santriLoggedIn;
     if (loggedIn) {
       if (!mounted) return;
-      Navigator.push(
-          context,
-          MaterialPageRoute(
-              builder: (_) =>
-                  const SiakadPortalScreen(initialFeature: 'Daftar ulang')));
+      if (widget.onOpenFeature != null) {
+        widget.onOpenFeature!('Daftar ulang');
+      } else {
+        Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) =>
+                    const SiakadPortalScreen(initialFeature: 'Daftar ulang')));
+      }
       return;
     }
     final kategori = await showModalBottomSheet<String>(
@@ -924,11 +926,15 @@ class _HomeScreenState extends State<HomeScreen>
   void _openPengumuman() {
     final loggedIn = _santriMe != null || widget.santriLoggedIn;
     if (loggedIn) {
-      Navigator.push(
-          context,
-          MaterialPageRoute(
-              builder: (_) =>
-                  const SiakadPortalScreen(initialFeature: 'Pengumuman')));
+      if (widget.onOpenFeature != null) {
+        widget.onOpenFeature!('Pengumuman');
+      } else {
+        Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) =>
+                    const SiakadPortalScreen(initialFeature: 'Pengumuman')));
+      }
     } else {
       Navigator.push(
           context,
@@ -1002,18 +1008,14 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildGridMenu(BuildContext ctx) {
     void page(Widget page) =>
         Navigator.push(ctx, MaterialPageRoute(builder: (_) => page));
-    // Butir 6: tile pertama = Pendaftaran (tamu) / Daftar Ulang (login).
+    // Hanya menu selain yang sudah ada di bottom navbar (Beranda, Al-Qur'an,
+    // SIAKAD, Kalender, Akun).
     final loggedIn = _santriMe != null || widget.santriLoggedIn;
     final items = <(String, IconData, VoidCallback)>[
       (
         loggedIn ? 'Daftar Ulang' : 'Pendaftaran',
         Icons.app_registration_rounded,
         _openPendaftaran
-      ),
-      (
-        'Al-Qur’an',
-        Icons.menu_book_rounded,
-        widget.onOpenQuran ?? () => page(const QuranScreen())
       ),
       (
         'Artikel',
@@ -1030,38 +1032,9 @@ class _HomeScreenState extends State<HomeScreen>
         widget.onOpenResults ??
             () => page(const SiakadPortalScreen(initialFeature: 'Hasil Tes'))
       ),
-      (
-        'Kalender',
-        Icons.calendar_month_rounded,
-        widget.onOpenCalendar ?? () => page(const CalendarScreen())
-      ),
-      (
-        'SIAKAD',
-        Icons.school_rounded,
-        widget.onOpenSiakad ?? () => page(const SiakadPortalScreen())
-      ),
-    ];
-    // Butir 8: tampilan ciut = 7 konten + card "Lainnya" (maks. 8 tombol);
-    // ketuk "Lainnya" menampilkan semua, ketuk "Tutup" menciutkan lagi.
-    final shown = <(String, IconData, VoidCallback)>[
-      if (_menuExpanded) ...[
-        ...items,
-        (
-          'Tutup',
-          Icons.expand_less_rounded,
-          () => setState(() => _menuExpanded = false),
-        ),
-      ] else ...[
-        ...items.take(7),
-        (
-          'Lainnya',
-          Icons.more_horiz_rounded,
-          () => setState(() => _menuExpanded = true),
-        ),
-      ],
     ];
     return FeatureGrid(children: [
-      for (final item in shown)
+      for (final item in items)
         FeatureCard(label: item.$1, icon: item.$2, onTap: item.$3)
     ]);
   }

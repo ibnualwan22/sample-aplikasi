@@ -18,11 +18,11 @@ class QuranReaderHeader extends StatelessWidget
     required this.isDark,
     required this.onBack,
     required this.onPillTap,
-    required this.onFontSize,
     required this.onInfo,
-    required this.onJump,
     required this.onToggleDark,
     required this.onSettings,
+    this.onFontSize,
+    this.onJump,
   });
 
   /// Baris kecil pil, mis. "Halaman 3, Juz 1" atau "Surah 2 • Juz 1".
@@ -34,37 +34,37 @@ class QuranReaderHeader extends StatelessWidget
   final bool isDark;
   final VoidCallback onBack;
   final VoidCallback onPillTap;
-  final VoidCallback onFontSize;
   final VoidCallback onInfo;
-  final VoidCallback onJump;
   final VoidCallback onToggleDark;
   final VoidCallback onSettings;
+  final VoidCallback? onFontSize;
+  final VoidCallback? onJump;
 
   @override
-  Size get preferredSize => const Size.fromHeight(56);
+  Size get preferredSize => const Size.fromHeight(60);
 
   @override
   Widget build(BuildContext context) {
     return Container(
       color: MarkazColors.ink,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: SafeArea(
         bottom: false,
         child: Row(
           children: [
             _icon(Icons.arrow_back, 'Kembali', onBack),
-            const SizedBox(width: 2),
+            const SizedBox(width: 6),
             Expanded(
               child: GestureDetector(
                 onTap: onPillTap,
                 child: Container(
                   decoration: BoxDecoration(
                     color: MarkazColors.gold,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
+                    horizontal: 12,
+                    vertical: 6,
                   ),
                   child: Row(
                     children: [
@@ -95,7 +95,7 @@ class QuranReaderHeader extends StatelessWidget
                       ),
                       const Icon(
                         Icons.arrow_drop_down,
-                        size: 18,
+                        size: 20,
                         color: MarkazColors.ink,
                       ),
                     ],
@@ -103,13 +103,11 @@ class QuranReaderHeader extends StatelessWidget
                 ),
               ),
             ),
-            const SizedBox(width: 2),
-            _icon(Icons.text_fields, 'Ukuran huruf', onFontSize),
+            const SizedBox(width: 6),
             _icon(Icons.info_outline, 'Info surah', onInfo),
-            _icon(Icons.list, 'Lompat', onJump),
             _icon(
               isDark ? Icons.light_mode : Icons.dark_mode,
-              'Ganti tema',
+              'Ganti tema kertas',
               onToggleDark,
             ),
             _icon(Icons.settings, 'Pengaturan', onSettings),
@@ -122,11 +120,12 @@ class QuranReaderHeader extends StatelessWidget
   Widget _icon(IconData icon, String tooltip, VoidCallback onTap) {
     return GestureDetector(
       onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: Tooltip(
         message: tooltip,
         child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Icon(icon, size: 20, color: Colors.white),
+          padding: const EdgeInsets.all(8),
+          child: Icon(icon, size: 21, color: Colors.white),
         ),
       ),
     );

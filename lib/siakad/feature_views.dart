@@ -581,6 +581,10 @@ extension _FeatureViews on _Page {
         if (h['canDownloadSyahadah'] == true)
           action('Lihat syahadah', () => document('syahadah', h['id']),
               icon: Icons.workspace_premium_outlined),
+        if (h['canDownloadSyahadahOffline'] == true)
+          action('Unduh syahadah baru',
+              () => document('syahadah-offline', h['id']),
+              icon: Icons.picture_as_pdf_outlined),
       ];
   List<Widget> gradesView() {
     if (history.isEmpty)

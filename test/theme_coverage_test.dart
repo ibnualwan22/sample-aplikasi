@@ -162,14 +162,11 @@ void main() {
     await t.pumpWidget(app(SiakadPortalScreen(api: api), scale: 2));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    await t.scrollUntilVisible(find.text('Semua fitur'), 250,
-        scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.text('Layanan'));
     await t.pumpAndSettle();
-    await t.ensureVisible(find.text('Semua fitur'));
+    await t.tap(find.text('Layanan'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Semua fitur'));
-    await t.pumpAndSettle();
-    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+    expect(find.text('Perizinan'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

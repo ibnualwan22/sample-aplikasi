@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:qcf_quran_lite/qcf_quran_lite.dart';
 
 import '../data/quran_pages.dart';
+import '../services/quran_audio_service.dart';
 import '../services/quran_reading_service.dart';
 import '../theme/markaz_theme.dart';
 
@@ -29,116 +30,161 @@ Future<void> copyQuranAyah(
   if (context.mounted) _showSnack(context, 'Ayat disalin');
 }
 
-/// Menu long-press ayat: penanda terakhir dibaca, bookmark, tajwid,
-/// salin, dan (mode Per Ayat) tafsir.
+/// Menu ketuk/tekan-lama ayat: audio, tafsir, terakhir dibaca,
+/// bookmark, tajwid, salin, dan bagikan ayat.
 Future<void> showQuranAyahMenu(
   BuildContext context, {
   required int surah,
   required int ayah,
   required int page,
   required String mode,
-  bool showTafsir = false,
+  bool showTafsir = true,
   required bool isDark,
   VoidCallback? onOpenTafsir,
+  VoidCallback? onPlayAudio,
+  VoidCallback? onShareAyah,
   VoidCallback? onAfterChange,
 }) async {
   final outerContext = context;
+  final alreadyBookmarked = await QuranReadingService.isBookmarked(
+    surah: surah,
+    ayah: ayah,
+    page: page,
+  );
+  if (!outerContext.mounted) return;
   await showModalBottomSheet<void>(
-    context: context,
+    context: outerContext,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheetContext) {
       return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: Text(
-                'QS. ${surahNamesLatin[surah]} $surah: Ayat $ayah',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Text(
+                  'QS. ${surahNamesLatin[surah]} $surah: Ayat $ayah',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
                 ),
               ),
-            ),
-            ListTile(
-              leading: _menuIcon(Icons.bookmark, MarkazColors.tint),
-              title: const Text('Tandai terakhir dibaca'),
-              onTap: () async {
-                Navigator.pop(sheetContext);
-                await QuranReadingService.saveLastRead(
-                  surah: surah,
-                  ayah: ayah,
-                  page: page,
-                  mode: mode,
-                );
-                if (outerContext.mounted) {
-                  _showSnack(
-                    outerContext,
-                    'Ditandai sebagai terakhir dibaca',
-                  );
-                }
-                onAfterChange?.call();
-              },
-            ),
-            ListTile(
-              leading: _menuIcon(Icons.bookmarks, MarkazColors.tint),
-              title: const Text('Tambah bookmark'),
-              onTap: () async {
-                Navigator.pop(sheetContext);
-                final added = await QuranReadingService.addBookmark(
-                  surah: surah,
-                  ayah: ayah,
-                  page: page,
-                  mode: mode,
-                );
-                if (outerContext.mounted) {
-                  _showSnack(
-                    outerContext,
-                    added
-                        ? 'Bookmark ditambahkan'
-                        : 'Ayat ini sudah di-bookmark',
-                  );
-                }
-                onAfterChange?.call();
-              },
-            ),
-            ListTile(
-              leading: _menuIcon(Icons.palette, MarkazColors.tint),
-              title: const Text('Lihat tajwid ayat ini'),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                showQuranAyahTajwidSheet(
-                  outerContext,
-                  surah: surah,
-                  ayah: ayah,
-                  isDark: isDark,
-                );
-              },
-            ),
-            ListTile(
-              leading: _menuIcon(Icons.copy, MarkazColors.tint),
-              title: const Text('Salin ayat'),
-              onTap: () async {
-                Navigator.pop(sheetContext);
-                await copyQuranAyah(
-                  outerContext,
-                  surah: surah,
-                  ayah: ayah,
-                );
-              },
-            ),
-            if (showTafsir)
+              if (onPlayAudio != null)
+                ListTile(
+                  leading: _menuIcon(Icons.play_circle_outline, MarkazColors.tint),
+                  title: const Text('Putar audio ayat'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    onPlayAudio();
+                  },
+                ),
+              if (showTafsir && onOpenTafsir != null)
+                ListTile(
+                  leading: _menuIcon(Icons.menu_book, MarkazColors.tint),
+                  title: const Text('Lihat tafsir'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    onOpenTafsir();
+                  },
+                ),
               ListTile(
-                leading: _menuIcon(Icons.menu_book, MarkazColors.tint),
-                title: const Text('Lihat tafsir'),
-                onTap: () {
+                leading: _menuIcon(Icons.bookmark, MarkazColors.tint),
+                title: const Text('Tandai terakhir dibaca'),
+                onTap: () async {
                   Navigator.pop(sheetContext);
-                  onOpenTafsir?.call();
+                  await QuranReadingService.saveLastRead(
+                    surah: surah,
+                    ayah: ayah,
+                    page: page,
+                    mode: mode,
+                  );
+                  if (outerContext.mounted) {
+                    _showSnack(
+                      outerContext,
+                      'Ditandai sebagai terakhir dibaca',
+                    );
+                  }
+                  onAfterChange?.call();
                 },
               ),
-            const SizedBox(height: 8),
-          ],
+              ListTile(
+                leading: _menuIcon(
+                  alreadyBookmarked ? Icons.bookmark_remove : Icons.bookmarks,
+                  MarkazColors.tint,
+                ),
+                title: Text(
+                  alreadyBookmarked ? 'Hapus bookmark' : 'Tambah bookmark',
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  if (alreadyBookmarked) {
+                    await QuranReadingService.removeBookmark(
+                      QuranReadingService.bookmarkId(
+                        surah: surah,
+                        ayah: ayah,
+                        page: page,
+                      ),
+                    );
+                    if (outerContext.mounted) {
+                      _showSnack(outerContext, 'Bookmark dihapus');
+                    }
+                  } else {
+                    await QuranReadingService.addBookmark(
+                      surah: surah,
+                      ayah: ayah,
+                      page: page,
+                      mode: mode,
+                    );
+                    if (outerContext.mounted) {
+                      _showSnack(outerContext, 'Bookmark ditambahkan');
+                    }
+                  }
+                  onAfterChange?.call();
+                },
+              ),
+              ListTile(
+                leading: _menuIcon(Icons.palette, MarkazColors.tint),
+                title: const Text('Lihat tajwid ayat ini'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showQuranAyahTajwidSheet(
+                    outerContext,
+                    surah: surah,
+                    ayah: ayah,
+                    isDark: isDark,
+                  );
+                },
+              ),
+              ListTile(
+                leading: _menuIcon(Icons.copy, MarkazColors.tint),
+                title: const Text('Salin ayat'),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  await copyQuranAyah(
+                    outerContext,
+                    surah: surah,
+                    ayah: ayah,
+                  );
+                },
+              ),
+              ListTile(
+                leading: _menuIcon(Icons.share_outlined, MarkazColors.tint),
+                title: const Text('Bagikan ayat'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  if (onShareAyah != null) {
+                    onShareAyah();
+                  } else {
+                    copyQuranAyah(outerContext, surah: surah, ayah: ayah);
+                  }
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       );
     },
@@ -483,104 +529,242 @@ Future<void> showQuranJumpSheet(
   );
 }
 
-/// Sheet pengaturan reader: toggle tajwid, tema, ukuran huruf,
-/// buka Panduan Tajwid.
+/// Sheet pengaturan reader: tema kertas, tajwid, terjemahan, transliterasi,
+/// ukuran huruf Arab & terjemahan, audio (qari, auto-next, repeat), dan Panduan Tajwid.
 Future<void> showQuranReaderSettings(
   BuildContext context, {
   required bool tajwidOn,
-  required bool isDark,
+  required String paperTheme,
   required double ayahFontSize,
+  required double translationFontSize,
+  required bool showTranslation,
+  required bool showTransliteration,
+  required String qariCode,
+  required bool audioAutoNext,
+  required bool audioRepeat,
   required ValueChanged<bool> onTajwidChanged,
-  required ValueChanged<bool> onDarkChanged,
+  required ValueChanged<String> onPaperThemeChanged,
   required ValueChanged<double> onFontSizeChanged,
+  required ValueChanged<double> onTranslationFontSizeChanged,
+  required ValueChanged<bool> onShowTranslationChanged,
+  required ValueChanged<bool> onShowTransliterationChanged,
+  required ValueChanged<String> onQariChanged,
+  required ValueChanged<bool> onAudioAutoNextChanged,
+  required ValueChanged<bool> onAudioRepeatChanged,
   required VoidCallback onOpenGuide,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
+    useSafeArea: true,
     builder: (sheetContext) {
       bool tajwid = tajwidOn;
-      bool dark = isDark;
+      String paper = paperTheme;
       double fontSize = ayahFontSize;
+      double trSize = translationFontSize;
+      bool translation = showTranslation;
+      bool transliteration = showTransliteration;
+      String qari = qariCode;
+      bool autoNext = audioAutoNext;
+      bool repeat = audioRepeat;
       return StatefulBuilder(
         builder: (context, setSheetState) {
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 4, 20, 4),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
                     child: Text(
-                      'Pengaturan',
+                      'Pengaturan Al-Qur’an',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 17,
                       ),
                     ),
                   ),
-                ),
-                SwitchListTile(
-                  title: const Text('Warna tajwid'),
-                  subtitle: const Text('Tampilkan warna hukum tajwid'),
-                  value: tajwid,
-                  onChanged: (v) {
-                    setSheetState(() => tajwid = v);
-                    onTajwidChanged(v);
-                  },
-                ),
-                SwitchListTile(
-                  title: const Text('Mode gelap'),
-                  value: dark,
-                  onChanged: (v) {
-                    setSheetState(() => dark = v);
-                    onDarkChanged(v);
-                  },
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Ukuran huruf Arab'),
-                      Text(
-                        fontSize.toInt().toString(),
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ],
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, 6),
+                    child: Text('Warna latar halaman',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    children: [22.0, 26.0, 30.0, 34.0].map((size) {
-                      final selected = fontSize == size;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final (id, label) in [
+                          (QuranReadingService.paperWhite, 'Putih'),
+                          (QuranReadingService.paperCream, 'Krem'),
+                          (QuranReadingService.paperDark, 'Gelap'),
+                        ])
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: paper == id,
+                            onSelected: (_) {
+                              setSheetState(() => paper = id);
+                              onPaperThemeChanged(id);
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  SwitchListTile(
+                    title: const Text('Warna tajwid'),
+                    subtitle: const Text('Tampilkan warna hukum tajwid'),
+                    value: tajwid,
+                    onChanged: (v) {
+                      setSheetState(() => tajwid = v);
+                      onTajwidChanged(v);
+                    },
+                  ),
+                  SwitchListTile(
+                    title: const Text('Terjemahan Indonesia'),
+                    subtitle: const Text('Tampilkan terjemahan pada mode Per Ayat'),
+                    value: translation,
+                    onChanged: (v) {
+                      setSheetState(() => translation = v);
+                      onShowTranslationChanged(v);
+                    },
+                  ),
+                  SwitchListTile(
+                    title: const Text('Transliterasi (Latin)'),
+                    subtitle: const Text('Tampilkan bacaan Latin pada mode Per Ayat'),
+                    value: transliteration,
+                    onChanged: (v) {
+                      setSheetState(() => transliteration = v);
+                      onShowTransliterationChanged(v);
+                    },
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Ukuran huruf Arab (Per Ayat)'),
+                        Text(
+                          fontSize.toInt().toString(),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [22.0, 26.0, 30.0, 34.0].map((size) {
+                        return ChoiceChip(
                           label: Text(size.toInt().toString()),
-                          selected: selected,
+                          selected: fontSize == size,
                           onSelected: (_) {
                             setSheetState(() => fontSize = size);
                             onFontSizeChanged(size);
                           },
-                        ),
-                      );
-                    }).toList(),
+                        );
+                      }).toList(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  leading: _menuIcon(Icons.school, MarkazColors.tint),
-                  title: const Text('Panduan Tajwid'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    onOpenGuide();
-                  },
-                ),
-                const SizedBox(height: 8),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Ukuran huruf terjemahan'),
+                        Text(
+                          trSize.toInt().toString(),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [12.0, 14.0, 16.0, 18.0].map((size) {
+                        return ChoiceChip(
+                          label: Text(size.toInt().toString()),
+                          selected: trSize == size,
+                          onSelected: (_) {
+                            setSheetState(() => trSize = size);
+                            onTranslationFontSizeChanged(size);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const Divider(height: 24),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, 6),
+                    child: Text('Audio Al-Qur’an',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: DropdownButtonFormField<String>(
+                      initialValue: kQuranQaris.any((e) => e.code == qari)
+                          ? qari
+                          : '05',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Pilih Qari',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        for (final item in kQuranQaris)
+                          DropdownMenuItem(
+                            value: item.code,
+                            child: Text(item.name,
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setSheetState(() => qari = v);
+                        onQariChanged(v);
+                      },
+                    ),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Lanjut ayat otomatis'),
+                    subtitle: const Text('Putar ayat berikutnya setelah selesai'),
+                    value: autoNext,
+                    onChanged: (v) {
+                      setSheetState(() => autoNext = v);
+                      onAudioAutoNextChanged(v);
+                    },
+                  ),
+                  SwitchListTile(
+                    title: const Text('Ulangi ayat (hafalan)'),
+                    subtitle: const Text('Putar berulang pada ayat yang sama'),
+                    value: repeat,
+                    onChanged: (v) {
+                      setSheetState(() => repeat = v);
+                      onAudioRepeatChanged(v);
+                    },
+                  ),
+                  const Divider(height: 16),
+                  ListTile(
+                    leading: _menuIcon(Icons.school, MarkazColors.tint),
+                    title: const Text('Panduan Tajwid'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      onOpenGuide();
+                    },
+                  ),
+                ],
+              ),
             ),
           );
         },

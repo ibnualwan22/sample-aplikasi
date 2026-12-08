@@ -14,15 +14,6 @@ int? _hargaProgram(Json p) {
   return n?.round();
 }
 
-/// Harga yang dibayar tanpa atribut: harga − Rp 100.000 (min. 0),
-/// mengikuti halaman daftar-ulang website (fix 32add8e).
-int? _hargaDiskon(Json p) {
-  final h = _hargaProgram(p);
-  if (h == null) return null;
-  final d = h - 100000;
-  return d < 0 ? 0 : d;
-}
-
 /// Nama dufah ala website: angka pertama < 80 ditambah 80
 /// (PPDB "Duf'ah 15" → tampil "Duf'ah 95").
 String adjustDufahName(String name) {
@@ -50,6 +41,100 @@ String lembagaPeriodeLabel(String? kategori, int dufahNum) {
   if (kategori == 'TURATS') return 'Marhalah ${dufahNum - 89}';
   if (kategori == 'HUFADZ') return 'Nukhbah ${dufahNum - 93}';
   return "Duf'ah $dufahNum";
+}
+
+/// Normalisasi kategori lembaga program untuk filter Daftar Ulang.
+String _normalizeProgramCategory(dynamic raw) {
+  final s = (raw?.toString() ?? '').trim().toUpperCase();
+  if (s.isEmpty) return 'REGULER';
+  return s;
+}
+
+String _programCategoryLabel(String kat) {
+  switch (kat) {
+    case 'ALL':
+      return 'Semua';
+    case 'REGULER':
+      return 'Reguler';
+    case 'TURATS':
+    case 'TUROTS':
+      return 'Turats';
+    case 'HUFADZ':
+      return 'Hufadz';
+    default:
+      return kat[0] + kat.substring(1).toLowerCase();
+  }
+}
+
+/// Hitung mode & nominal daftar ulang (KLAIM / KEKURANGAN / PENUH) selaras
+/// dengan logika portal web `daftar-ulang/page.tsx`.
+({
+  String mode,
+  int requiredBulan,
+  int kekuranganBulan,
+  int tarifPerBulan,
+  int nominalTanpaAtribut,
+  int nominalDenganAtribut,
+}) _resolveDaftarUlangPricing(Json p, int sisaKuotaTarget, bool klaimFlag) {
+  final rawDurasi = p['requiredBulan'] ?? p['durasiBulan'];
+  final int requiredBulan = rawDurasi is num
+      ? rawDurasi.toInt().clamp(1, 100)
+      : (int.tryParse(val(p['durasiBulanFormatted'])
+                  .replaceAll(RegExp(r'\D'), '')) ??
+              1)
+          .clamp(1, 100);
+  final apiMode = p['mode']?.toString();
+  if (apiMode != null &&
+      p['nominalTanpaAtribut'] is num &&
+      p['nominalDenganAtribut'] is num) {
+    return (
+      mode: apiMode,
+      requiredBulan: requiredBulan,
+      kekuranganBulan: (p['kekuranganBulan'] as num?)?.toInt() ??
+          (requiredBulan - sisaKuotaTarget).clamp(0, requiredBulan),
+      tarifPerBulan: (p['tarifPerBulan'] as num?)?.toInt() ?? 1100000,
+      nominalTanpaAtribut: (p['nominalTanpaAtribut'] as num).toInt(),
+      nominalDenganAtribut: (p['nominalDenganAtribut'] as num).toInt(),
+    );
+  }
+  final kat = _normalizeProgramCategory(p['kategoriProgram']);
+  final isReguler = kat == 'REGULER' ||
+      val(p['nama']).toLowerCase().contains('akbarnas');
+  final harga = _hargaProgram(p) ?? 0;
+  final tarifPerBulan = isReguler
+      ? 1100000
+      : ((harga - 100000).clamp(0, 1 << 30) / requiredBulan).round();
+
+  if (sisaKuotaTarget >= requiredBulan || (sisaKuotaTarget == 0 && klaimFlag)) {
+    return (
+      mode: 'KLAIM',
+      requiredBulan: requiredBulan,
+      kekuranganBulan: 0,
+      tarifPerBulan: tarifPerBulan,
+      nominalTanpaAtribut: 0,
+      nominalDenganAtribut: 0,
+    );
+  }
+  if (sisaKuotaTarget > 0) {
+    final kurang = requiredBulan - sisaKuotaTarget;
+    final base = kurang * tarifPerBulan;
+    return (
+      mode: 'KEKURANGAN',
+      requiredBulan: requiredBulan,
+      kekuranganBulan: kurang,
+      tarifPerBulan: tarifPerBulan,
+      nominalTanpaAtribut: base,
+      nominalDenganAtribut: base + 100000,
+    );
+  }
+  return (
+    mode: 'PENUH',
+    requiredBulan: requiredBulan,
+    kekuranganBulan: requiredBulan,
+    tarifPerBulan: tarifPerBulan,
+    nominalTanpaAtribut: (harga - 100000).clamp(0, 1 << 30),
+    nominalDenganAtribut: harga.clamp(0, 1 << 30),
+  );
 }
 
 /// Angka pertama dari nama periode ("Duf'ah 95" → 95), null bila tak ada.
@@ -324,13 +409,33 @@ extension _Services on _Page {
                 await send(endpoint, {}, method: 'DELETE');
             })
           ];
-        final programs = rows(obj(extra['meta'])['programTersedia']);
+        final allPrograms = rows(obj(extra['meta'])['programTersedia'])
+          ..sort((a, b) => val(a['nama'])
+              .toLowerCase()
+              .compareTo(val(b['nama']).toLowerCase()));
+        final kategoriSet = <String>{'ALL'};
+        for (final p in allPrograms) {
+          kategoriSet.add(_normalizeProgramCategory(p['kategoriProgram']));
+        }
+        final kategoriList = kategoriSet.toList();
+        final activeKategori = kategoriList.contains(daftarUlangKategori)
+            ? daftarUlangKategori
+            : 'ALL';
+        final programs = activeKategori == 'ALL'
+            ? allPrograms
+            : allPrograms
+                .where((p) =>
+                    _normalizeProgramCategory(p['kategoriProgram']) ==
+                    activeKategori)
+                .toList();
         final masa = obj(obj(extra['data'])['masaAktif']);
         final logika = obj(obj(extra['data'])['logikaSistem']);
-        final klaim = logika['klaimTersedia'] == true;
         final num? sisaRaw =
             masa['sisaBulanBerjalan'] ?? masa['sisaKoutaBulan'];
         final int? sisaBulan = sisaRaw?.round();
+        final int sisaKuotaTarget =
+            ((masa['sisaKoutaBulan'] as num?)?.toInt() ?? 0).clamp(0, 1 << 30);
+        final klaim = logika['klaimTersedia'] == true || sisaKuotaTarget > 0;
         final berakhir = adjustDufahName(val(masa['berakhirPadaDufahNama']));
         final berjalan =
             adjustDufahName(val(obj(masa['dufahSekarangSistem'])['nama']));
@@ -339,6 +444,213 @@ extension _Services on _Page {
         final berjalanTampil =
             berjalan != '—' && berjalan != 'Belum Ditentukan';
         final wajib = logika['butuhDaftarUlang'] == true;
+        final periodeBuka =
+            val(obj(obj(extra['meta'])['informasiPendaftaranBuka'])['nama']);
+
+        Future<void> openProgramModal(Json p) async {
+          final pr = _resolveDaftarUlangPricing(p, sisaKuotaTarget, klaim);
+          final isKlaim = pr.mode == 'KLAIM';
+          final kat = _normalizeProgramCategory(p['kategoriProgram']);
+          var beliAtribut = false;
+          var agreed = isKlaim;
+          final confirmed = await showModalBottomSheet<({bool confirm, bool attr})>(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            builder: (sheetCtx) => StatefulBuilder(
+              builder: (ctx, setSheetState) {
+                final total = isKlaim
+                    ? 0
+                    : beliAtribut
+                        ? pr.nominalDenganAtribut
+                        : pr.nominalTanpaAtribut;
+                return SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(val(p['nama']),
+                                  style:
+                                      Theme.of(ctx).textTheme.titleLarge),
+                            ),
+                            const SizedBox(width: 8),
+                            badge(_programCategoryLabel(kat)),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          [
+                            if (val(p['durasiBulanFormatted']) != '—')
+                              val(p['durasiBulanFormatted']),
+                            if (val(p['tglProgramFormatted']) != '—')
+                              val(p['tglProgramFormatted']),
+                            if (periodeBuka != '—') 'Periode $periodeBuka',
+                          ].join(' · '),
+                          style: const TextStyle(
+                              color: MarkazColors.muted, fontSize: 13),
+                        ),
+                        const SizedBox(height: 16),
+                        if (isKlaim)
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: MarkazColors.success
+                                  .withValues(alpha: .09),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                  color: MarkazColors.success
+                                      .withValues(alpha: .3)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Klaim Sisa Kuota (Gratis)',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: MarkazColors.success)),
+                                const SizedBox(height: 4),
+                                Text(
+                                    'Sisa kuota Anda ($sisaKuotaTarget bulan) mencukupi program ini. Pendaftaran langsung aktif tanpa pembayaran.'),
+                              ],
+                            ),
+                          )
+                        else ...[
+                          if (pr.mode == 'KEKURANGAN')
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: MarkazColors.warning
+                                    .withValues(alpha: .1),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'Kekurangan ${pr.kekuranganBulan} bulan (sisa kuota Anda $sisaKuotaTarget bulan): '
+                                '${pr.kekuranganBulan} × ${_rp(pr.tarifPerBulan)}.',
+                                style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w500),
+                              ),
+                            ),
+                          const Text('Pilihan atribut',
+                              style: TextStyle(fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 8),
+                          RadioListTile<bool>(
+                            value: false,
+                            groupValue: beliAtribut,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 8),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                    color: !beliAtribut
+                                        ? MarkazColors.ink
+                                        : MarkazColors.line)),
+                            title: const Text('Tanpa atribut'),
+                            subtitle: Text(
+                                'Nominal ${_rp(pr.nominalTanpaAtribut)} (dikurangi Rp 100.000)'),
+                            onChanged: (v) =>
+                                setSheetState(() => beliAtribut = v ?? false),
+                          ),
+                          const SizedBox(height: 8),
+                          RadioListTile<bool>(
+                            value: true,
+                            groupValue: beliAtribut,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 8),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                    color: beliAtribut
+                                        ? MarkazColors.ink
+                                        : MarkazColors.line)),
+                            title: const Text('Beli atribut'),
+                            subtitle: Text(
+                                'Nominal ${_rp(pr.nominalDenganAtribut)} (+Rp 100.000)'),
+                            onChanged: (v) =>
+                                setSheetState(() => beliAtribut = v ?? true),
+                          ),
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: MarkazColors.tint,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisAlignment:
+                                  MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('Total tagihan',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w600)),
+                                Text(_rp(total),
+                                    style: Theme.of(ctx)
+                                        .textTheme
+                                        .titleLarge
+                                        ?.copyWith(
+                                            fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          CheckboxListTile(
+                            value: agreed,
+                            controlAffinity:
+                                ListTileControlAffinity.leading,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Saya memahami bahwa biaya yang sudah dibayarkan tidak dapat direfund atau dialihkan.',
+                              style: TextStyle(fontSize: 13),
+                            ),
+                            onChanged: (v) =>
+                                setSheetState(() => agreed = v ?? false),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () => Navigator.pop(sheetCtx),
+                                child: const Text('Batal'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: agreed
+                                    ? () => Navigator.pop(sheetCtx, (
+                                          confirm: true,
+                                          attr: beliAtribut,
+                                        ))
+                                    : null,
+                                child: Text(isKlaim
+                                    ? 'Klaim Program'
+                                    : 'Buat Tagihan'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+          if (confirmed != null && confirmed.confirm) {
+            await send(endpoint, {
+              'programId': p['id'],
+              'isBeliAtribut': isKlaim ? false : confirmed.attr,
+            });
+          }
+        }
+
         return [
           Card(
               child: Padding(
@@ -395,60 +707,67 @@ extension _Services on _Page {
                               style: TextStyle(fontWeight: FontWeight.w600)),
                           const SizedBox(height: 4),
                           Text(
-                              'Anda memiliki sisa kuota ${sisaBulan ?? '—'} bulan${berakhirTampil ? ' (berakhir $berakhir)' : ''}. Pilih program untuk periode berikutnya di bawah ini.',
+                              'Anda memiliki sisa kuota $sisaKuotaTarget bulan${berakhirTampil ? ' (berakhir $berakhir)' : ''}. Pilih program untuk periode berikutnya di bawah ini.',
                               style:
                                   const TextStyle(color: MarkazColors.muted)),
                         ]))),
           Padding(
-              padding: const EdgeInsets.only(top: 16, bottom: 4),
+              padding: const EdgeInsets.only(top: 16, bottom: 8),
               child: Text(
                   klaim ? 'Pilih Program Anda' : 'Memilih Program Pendaftaran',
                   style: Theme.of(context).textTheme.titleLarge)),
+          if (kategoriList.length > 2)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final kat in kategoriList)
+                    ChoiceChip(
+                      label: Text(_programCategoryLabel(kat)),
+                      selected: activeKategori == kat,
+                      onSelected: (_) =>
+                          updateView(() => daftarUlangKategori = kat),
+                    ),
+                ],
+              ),
+            ),
           if (programs.isEmpty)
             const MarkazState(
                 title: 'Belum ada program tersedia',
                 message:
                     'Pilihan daftar ulang akan tampil saat pendaftaran dibuka.'),
           for (final p in programs)
-            panel(val(p['nama']), [
-              if (klaim)
-                tile('Rp 0',
-                    fields(p, ['durasiBulanFormatted', 'tglProgramFormatted']))
-              else if (_hargaDiskon(p) != null) ...[
-                tile(_rp(_hargaDiskon(p)),
-                    fields(p, ['durasiBulanFormatted', 'tglProgramFormatted'])),
-                tile('Harga normal',
-                    '${val(p['hargaFormatted'])} — sudah dikurangi Rp 100.000 (tanpa atribut)'),
-              ] else
-                tile(p['hargaFormatted'],
-                    fields(p, ['durasiBulanFormatted', 'tglProgramFormatted'])),
-              primary('Pilih program', () async {
-                final attr = klaim
-                    ? '0'
-                    : await choose('Atribut', [
-                        ('0', 'Tanpa atribut — nominal dikurangi Rp 100.000'),
-                        ('1', 'Beli atribut (+Rp 100.000)')
-                      ]);
-                if (attr == null) return;
-                final bayar = klaim
-                    ? 0
-                    : attr == '1'
-                        ? _hargaProgram(p)
-                        : _hargaDiskon(p);
-                final hargaTeks = klaim
-                    ? 'Rp 0 (Klaim gratis — aktif seketika tanpa pembayaran)'
-                    : bayar == null
-                        ? val(p['hargaFormatted'])
-                        : '${_rp(bayar)}${attr == '1' ? '' : ' (sudah dikurangi Rp 100.000)'}';
-                if (await confirm(
-                    klaim
-                        ? 'Konfirmasi klaim program'
-                        : 'Konfirmasi daftar ulang',
-                    '${val(p['nama'])} — $hargaTeks${klaim ? '' : '\n\nBiaya yang sudah dibayarkan tidak dapat direfund atau dialihkan.'}'))
-                  await send(endpoint,
-                      {'programId': p['id'], 'isBeliAtribut': attr == '1'});
-              })
-            ])
+            Builder(builder: (_) {
+              final kat = _normalizeProgramCategory(p['kategoriProgram']);
+              final pr =
+                  _resolveDaftarUlangPricing(p, sisaKuotaTarget, klaim);
+              return panel(
+                val(p['nama']),
+                [
+                  if (pr.mode == 'KLAIM')
+                    tile('Rp 0 — Klaim Gratis',
+                        fields(p, ['durasiBulanFormatted', 'tglProgramFormatted']))
+                  else if (pr.mode == 'KEKURANGAN') ...[
+                    tile(
+                        '${_rp(pr.nominalTanpaAtribut)} (tanpa atribut)',
+                        'Kurang ${pr.kekuranganBulan} bln · sisa kuota $sisaKuotaTarget bln'),
+                    tile('Dengan atribut',
+                        '${_rp(pr.nominalDenganAtribut)} (+Rp 100.000)'),
+                  ] else ...[
+                    tile('${_rp(pr.nominalTanpaAtribut)} (tanpa atribut)',
+                        fields(p, ['durasiBulanFormatted', 'tglProgramFormatted'])),
+                    if (val(p['hargaFormatted']) != '—')
+                      tile('Harga normal (dengan atribut)',
+                          val(p['hargaFormatted'])),
+                  ],
+                  primary('Pilih program', () => openProgramModal(p))
+                ],
+                subtitle: periodeBuka != '—' ? 'Periode $periodeBuka' : null,
+                badge: badge(_programCategoryLabel(kat)),
+              );
+            })
         ];
       case 'Pengumuman':
         final items = rows(data['items']);
@@ -849,14 +1168,151 @@ extension _Services on _Page {
                   })
             ])
         ];
+      case 'Tadrib Funun':
+        final dufahAktif = val(data['dufahAktif']);
+        final buka = data['pendaftaranDibuka'] == true;
+        final sudah = data['sudahDaftar'] == true;
+        final terdaftarIds = (data['jenisTerdaftarIds'] as List? ?? [])
+            .map((e) => e.toString())
+            .toSet();
+        final jenisList = rows(data['jenisList']);
+        final jenisBisaDiikuti = jenisList
+            .where((j) => !terdaftarIds.contains(val(j['id'])))
+            .toList();
+        final selectedJenis = jenisBisaDiikuti.any(
+                (j) => val(j['id']) == tadribJenisId)
+            ? tadribJenisId
+            : null;
+        final riwayatTadrib = rows(data['riwayat']);
+        return [
+          if (sudah)
+            panel(
+              'Terdaftar di ${terdaftarIds.length} jenis',
+              [
+                Text(
+                  jenisBisaDiikuti.isNotEmpty
+                      ? 'Pada $dufahAktif — Anda masih bisa menambah jenis lain di bawah ini.'
+                      : 'Pada $dufahAktif.',
+                ),
+              ],
+              tinted: true,
+            ),
+          if (dufahAktif != '—')
+            if (buka && jenisBisaDiikuti.isNotEmpty)
+              panel(
+                'Pendaftaran Tadrib Funun $dufahAktif dibuka',
+                [
+                  const Text(
+                      'Pilih jenis ekstrakurikuler yang ingin Anda ikuti:'),
+                  const SizedBox(height: 10),
+                  for (final j in jenisBisaDiikuti)
+                    RadioListTile<String>(
+                      value: val(j['id']),
+                      groupValue: selectedJenis,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(val(j['nama'])),
+                      subtitle: Text(
+                        'Min. hadir ${val(j['minHadir'])}x${j['deskripsi'] != null && val(j['deskripsi']) != '—' ? ' · ${val(j['deskripsi'])}' : ''}',
+                      ),
+                      onChanged: (v) => updateView(() => tadribJenisId = v),
+                    ),
+                  primary('Daftar Tadrib Funun', () async {
+                    if (selectedJenis == null) {
+                      throw const PortalError(
+                          'Pilih jenis ekstrakurikuler terlebih dahulu.');
+                    }
+                    final picked = jenisBisaDiikuti
+                        .firstWhere((j) => val(j['id']) == selectedJenis);
+                    if (await confirm(
+                        'Daftar Tadrib Funun?', val(picked['nama']))) {
+                      await send(endpoint, {'jenisId': selectedJenis});
+                      tadribJenisId = null;
+                    }
+                  }),
+                ],
+              )
+            else if (buka && jenisList.isNotEmpty && jenisBisaDiikuti.isEmpty)
+              panel(
+                'Sudah terdaftar semua jenis',
+                [
+                  Text(
+                      'Anda sudah terdaftar di seluruh jenis Tadrib Funun pada $dufahAktif.')
+                ],
+              )
+            else if (!buka && terdaftarIds.isEmpty)
+              panel(
+                'Pendaftaran ditutup',
+                [
+                  Text(
+                      'Pendaftaran Tadrib Funun $dufahAktif sudah ditutup. Silakan tunggu periode berikutnya.')
+                ],
+              ),
+          if (riwayatTadrib.isEmpty)
+            const MarkazState(
+              title: 'Belum ada riwayat Tadrib Funun',
+              message:
+                  'Riwayat keikutsertaan dan kehadiran akan tampil di sini.',
+            ),
+          for (final r in riwayatTadrib)
+            Builder(builder: (_) {
+              final jenis = obj(r['jenis']);
+              final hadir = (r['kehadiran'] as num?)?.toInt() ?? 0;
+              final minHadir =
+                  ((r['minHadir'] as num?)?.toInt() ?? 1).clamp(1, 100);
+              final diterbitkan = r['diterbitkan'] == true;
+              final eligible = r['eligible'] == true;
+              return panel(
+                val(jenis['nama']),
+                [
+                  Text(
+                    'Kehadiran: $hadir/$minHadir · Daftar ${date(r['tanggalDaftar'])}',
+                    style: const TextStyle(color: MarkazColors.muted),
+                  ),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                      value: (hadir / minHadir).clamp(0.0, 1.0)),
+                  const SizedBox(height: 10),
+                  if (rows(r['hadir']).isEmpty)
+                    const Text('Belum ada catatan kehadiran.')
+                  else
+                    for (final h in rows(r['hadir']))
+                      tile(
+                        'Pertemuan ${val(h['pertemuanKe'])}',
+                        '${date(h['tanggal'])} · Dicatat: ${val(h['pencatat'])}',
+                      ),
+                  if (diterbitkan) ...[
+                    tile(
+                      'Syahadah terbit',
+                      '${date(r['diterbitkanAt'])}${r['diterbitkanOleh'] != null ? ' · oleh ${val(r['diterbitkanOleh'])}' : ''}',
+                    ),
+                    action(
+                      'Lihat & unduh syahadah',
+                      () => document('tadrib-funun', r['id']),
+                      icon: Icons.workspace_premium_outlined,
+                    ),
+                  ],
+                ],
+                subtitle: val(r['dufahNama']),
+                badge: diterbitkan
+                    ? badge('Syahadah Terbit')
+                    : eligible
+                        ? badge('Layak Syahadah')
+                        : null,
+              );
+            }),
+        ];
       case 'Tauzi’ Fushul':
+        final tauziPrograms = rows(data['programs'])
+          ..sort((a, b) => val(a['nama_indo'])
+              .toLowerCase()
+              .compareTo(val(b['nama_indo']).toLowerCase()));
         return [
           panel('1. Program tujuan',
               [Text(val(obj(obj(data['riwayat'])['program'])['nama_indo']))],
               tinted: true),
           action('Pilih program tujuan', () async {
             final v = await choose('Program', [
-              for (final p in rows(data['programs']))
+              for (final p in tauziPrograms)
                 (val(p['id']), val(p['nama_indo']))
             ]);
             if (v != null) await send(endpoint, {'programId': v});
@@ -871,14 +1327,113 @@ extension _Services on _Page {
           action('Hasil tes penempatan', () async {
             await get('/api/tauzi/auth/login', body: {'nis': user['id']});
             final d = await get('/api/tauzi/hasil');
-            if (mounted)
+            final peserta = obj(d['peserta']);
+            final breakdown = rows(d['breakdown']);
+            final benarCount =
+                breakdown.where((q) => q['isCorrect'] == true).length;
+            if (mounted) {
+              updateView(() => working = false);
               await detailSheet('Hasil tes penempatan', [
-                statistics([('Nilai tahriri', d['nilaiTahriri'])]),
-                section('Rincian jawaban'),
-                for (final q in rows(d['breakdown']))
-                  tile(q['pertanyaan'],
-                      q['isCorrect'] == true ? 'Benar' : 'Salah'),
+                if (peserta.isNotEmpty)
+                  panel(val(peserta['nama']), [
+                    Text(
+                        'NIS ${val(peserta['nis'])} · Program ${val(peserta['program'])}',
+                        style: const TextStyle(color: MarkazColors.muted)),
+                  ], tinted: true),
+                statistics([
+                  ('Nilai tahriri', d['nilaiTahriri']),
+                  ('Benar', '$benarCount / ${breakdown.length}'),
+                ]),
+                section('Rincian & kunci jawaban'),
+                for (var i = 0; i < breakdown.length; i++)
+                  Builder(builder: (_) {
+                    final q = breakdown[i];
+                    final opts = rows(q['jawabanList']);
+                    final userAns = q['userAnswerId'];
+                    final isRight = q['isCorrect'] == true;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text('Soal ${i + 1}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold)),
+                                badge(isRight ? 'Benar' : 'Salah'),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Html(data: val(q['pertanyaan'])),
+                            if (userAns == null)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 6),
+                                child: Text('Tidak dijawab',
+                                    style: TextStyle(
+                                        color: MarkazColors.danger,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600)),
+                              ),
+                            for (final o in opts)
+                              Builder(builder: (_) {
+                                final isUser = o['id'] == userAns;
+                                final isKey = o['isCorrect'] == true;
+                                final Color bg = isKey
+                                    ? MarkazColors.success
+                                        .withValues(alpha: .12)
+                                    : isUser
+                                        ? MarkazColors.danger
+                                            .withValues(alpha: .10)
+                                        : MarkazColors.ivory;
+                                final Color bd = isKey
+                                    ? MarkazColors.success
+                                    : isUser
+                                        ? MarkazColors.danger
+                                        : MarkazColors.line;
+                                return Container(
+                                  margin: const EdgeInsets.only(top: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: bg,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: bd),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Html(data: val(o['teks'])),
+                                      if (isKey || isUser)
+                                        Text(
+                                          isKey && isUser
+                                              ? 'Jawaban Anda · Benar'
+                                              : isKey
+                                                  ? 'Kunci jawaban'
+                                                  : 'Jawaban Anda',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: isKey
+                                                ? MarkazColors.success
+                                                : MarkazColors.danger,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
               ]);
+            }
           })
         ];
       default:

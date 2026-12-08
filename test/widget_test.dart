@@ -35,30 +35,25 @@ class DemoApi extends SantriApi {
 
 void main() {
   testWidgets(
-      'Login mempertahankan nol awal, menawarkan menu sesuai peran dan tombol mode umum',
+      'Login mempertahankan nol awal dan menawarkan menu Akademik & Layanan sesuai peran',
       (t) async {
     final api = DemoApi();
-    bool public = false;
-    await t.pumpWidget(MaterialApp(
-        home: SiakadPortalScreen(
-            api: api,
-            onExit: () {
-              public = true;
-            })));
+    await t.pumpWidget(MaterialApp(home: SiakadPortalScreen(api: api)));
     await t.pumpAndSettle();
     expect(api.paths, isEmpty);
     await t.enterText(find.byType(TextField), '001');
     await t.tap(find.text('Masuk'));
     await t.pumpAndSettle();
     expect(api.submitted, '001');
-    expect(find.text('Beranda'), findsOneWidget);
-    expect(find.text('QR Saya'), findsOneWidget);
-    await t.tap(find.text('Semua fitur'));
+    expect(find.text('Akademik'), findsOneWidget);
+    expect(find.text('Layanan'), findsOneWidget);
+    expect(find.text('Nilai'), findsOneWidget);
+    expect(find.text('QR Saya'), findsNothing);
+    await t.tap(find.text('Layanan'));
     await t.pumpAndSettle();
+    expect(find.text('QR Saya'), findsOneWidget);
     expect(find.text('Berita Acara'), findsOneWidget);
     expect(find.text('Eksekusi Iqob'), findsNothing);
-    await t.tap(find.text('Halaman umum'));
-    expect(public, isTrue);
     expect(api.exists, isTrue);
   });
   testWidgets('Pintasan hasil tes melanjutkan ke data akun setelah login',

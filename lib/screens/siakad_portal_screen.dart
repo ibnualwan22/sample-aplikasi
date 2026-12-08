@@ -8,7 +8,6 @@ import '../services/push_service.dart';
 import '../siakad/api.dart';
 import '../siakad/catalog.dart';
 import '../siakad/features.dart';
-import '../siakad/prayer.dart';
 
 class SiakadPortalScreen extends StatefulWidget {
   const SiakadPortalScreen(
@@ -16,13 +15,21 @@ class SiakadPortalScreen extends StatefulWidget {
       this.isActive = true,
       this.onExit,
       this.onAuth,
+      this.onMeChanged,
       this.resultRequest = 0,
+      this.featureRequest = 0,
+      this.logoutSignal = 0,
+      this.requestedFeature,
       this.initialFeature,
       this.api});
   final bool isActive;
   final VoidCallback? onExit;
   final ValueChanged<bool>? onAuth;
+  final void Function(Json? me, SantriApi api)? onMeChanged;
   final int resultRequest;
+  final int featureRequest;
+  final int logoutSignal;
+  final String? requestedFeature;
   final String? initialFeature;
   final SantriApi? api;
   @override
@@ -34,14 +41,14 @@ class _Portal extends State<SiakadPortalScreen> {
   late final push = SantriPush(api);
   final nis = TextEditingController();
   Json? me;
-  Json? statusData;
-  String? error, detail;
+  String? error, detail, pendingFeature;
   bool busy = true, pending = false;
-  int tab = 0;
+  int tab = 1;
   @override
   void initState() {
     super.initState();
-    pending = widget.resultRequest > 0 || widget.initialFeature != null;
+    pendingFeature = widget.requestedFeature ?? widget.initialFeature;
+    pending = widget.resultRequest > 0 || pendingFeature != null;
     api.onExpired = expired;
     push.pendingLink.addListener(_onPendingLink);
     restore();
@@ -69,11 +76,11 @@ class _Portal extends State<SiakadPortalScreen> {
     Navigator.of(context).popUntil((r) => r.isFirst);
     setState(() {
       me = null;
-      statusData = null;
       detail = null;
-      tab = 0;
+      tab = 1;
       error = 'Sesi berakhir. Masuk kembali.';
     });
+    widget.onMeChanged?.call(null, api);
     widget.onAuth?.call(false);
   }
 
@@ -89,100 +96,27 @@ class _Portal extends State<SiakadPortalScreen> {
 
   Future<void> identity() async {
     final data = obj(await api.call('/api/santri/me'));
-    if (data['santri'] == null)
+    if (data['santri'] == null) {
       throw const PortalError('Profil tidak dapat dibaca.');
+    }
     if (!mounted) return;
     setState(() {
       me = data;
       error = null;
       if (pending) {
-        // Fitur awal yang diminta pemanggil (mis. 'Pengumuman' dari lonceng
-        // Beranda, 'Daftar ulang' dari tile Pendaftaran); tanpa itu,
-        // perilaku lama: buka 'Hasil Tes'.
-        final target = widget.initialFeature ?? 'Hasil Tes';
-        final matches =
-            features.where((f) => f.title == target).toList();
+        final target = pendingFeature ?? 'Hasil Tes';
+        final matches = features.where((f) => f.title == target).toList();
         detail = matches.isNotEmpty ? matches.first.title : 'Hasil Tes';
         tab = matches.isNotEmpty ? matches.first.tab : 1;
         pending = false;
+        pendingFeature = null;
       }
     });
+    widget.onMeChanged?.call(data, api);
     widget.onAuth?.call(true);
-    loadStatus();
     // Push FCM: daftarkan perangkat + muat badge belum-dibaca.
     unawaited(push.registerAfterLogin());
     unawaited(push.refreshUnread());
-  }
-
-  /// Masa aktif (PPDB me/status) untuk kartu Beranda. Gagal memuat
-  /// tidak mengganggu login — kartu tinggal tidak tampil.
-  Future<void> loadStatus() async {
-    try {
-      final s = obj(await api.call('/api/santri/me/status'));
-      if (mounted) setState(() => statusData = s);
-    } catch (_) {}
-  }
-
-  /// Kartu Masa aktif ala dashboard website; null bila datanya belum ada.
-  Widget? masaAktifCard() {
-    final masa = obj(obj(statusData?['data'])['masaAktif']);
-    if (masa.isEmpty) return null;
-    final num? sisaRaw = masa['sisaBulanBerjalan'] ?? masa['sisaKoutaBulan'];
-    final int? sisaBulan = sisaRaw?.round();
-    final berakhir = adjustDufahName(val(masa['berakhirPadaDufahNama']));
-    final berjalan =
-        adjustDufahName(val(obj(masa['dufahSekarangSistem'])['nama']));
-    final berakhirTampil = berakhir != '—' && berakhir != 'Belum Ditentukan';
-    final berjalanTampil = berjalan != '—' && berjalan != 'Belum Ditentukan';
-    final low = sisaBulan != null && sisaBulan <= 2;
-    return Card(
-        child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Masa aktif',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 8),
-                  Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text('${sisaBulan ?? '—'}',
-                            style: const TextStyle(
-                                fontSize: 32, fontWeight: FontWeight.bold)),
-                        const SizedBox(width: 8),
-                        const Flexible(
-                            child: Text('bulan tersisa',
-                                style:
-                                    TextStyle(color: MarkazColors.muted))),
-                      ]),
-                  if (berakhirTampil) ...[
-                    const SizedBox(height: 8),
-                    Text('Berakhir pada: $berakhir',
-                        style: const TextStyle(color: MarkazColors.muted)),
-                  ],
-                  if (berjalanTampil) ...[
-                    const SizedBox(height: 4),
-                    Text('Sedang berjalan: $berjalan',
-                        style: const TextStyle(color: MarkazColors.muted)),
-                  ],
-                  if (sisaBulan != null) ...[
-                    const SizedBox(height: 12),
-                    LinearProgressIndicator(
-                        value: (sisaBulan / 12).clamp(0.0, 1.0)),
-                  ],
-                  if (low) ...[
-                    const SizedBox(height: 12),
-                    SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                            onPressed: () => open(features.firstWhere(
-                                (f) => f.title == 'Daftar ulang')),
-                            icon: const Icon(Icons.autorenew_rounded),
-                            label: const Text('Segera Daftar Ulang'))),
-                  ],
-                ])));
   }
 
   Future<void> login() async {
@@ -208,19 +142,49 @@ class _Portal extends State<SiakadPortalScreen> {
   @override
   void didUpdateWidget(covariant SiakadPortalScreen old) {
     super.didUpdateWidget(old);
+    if (widget.logoutSignal != old.logoutSignal && me != null) {
+      unawaited(() async {
+        try {
+          await push.unregisterBeforeLogout();
+          await api.logout();
+        } finally {
+          if (mounted) {
+            expired();
+            setState(() => error = null);
+          }
+        }
+      }());
+      return;
+    }
     if (widget.resultRequest != old.resultRequest) {
       if (me == null) {
+        pendingFeature = 'Hasil Tes';
         pending = true;
       } else {
         tab = 1;
         detail = 'Hasil Tes';
       }
-    } else if (widget.isActive && !old.isActive && me != null) {
-      tab = 0;
-      detail = null;
-      identity().catchError((Object e) {
-        if (mounted) setState(() => error = e.toString());
-      });
+    } else if (widget.featureRequest != old.featureRequest &&
+        widget.requestedFeature != null) {
+      final target = widget.requestedFeature!;
+      if (me == null) {
+        pendingFeature = target;
+        pending = true;
+      } else {
+        final matches = features.where((f) => f.title == target).toList();
+        if (matches.isNotEmpty) {
+          open(matches.first);
+        }
+      }
+    } else if (widget.isActive && !old.isActive) {
+      if (me != null) {
+        detail = null;
+        identity().catchError((Object e) {
+          if (mounted) setState(() => error = e.toString());
+        });
+      } else {
+        restore();
+      }
     }
   }
 
@@ -244,8 +208,6 @@ class _Portal extends State<SiakadPortalScreen> {
   void back() {
     if (detail != null) {
       setState(() => detail = null);
-    } else if (tab != 0) {
-      setState(() => tab = 0);
     } else {
       exit();
     }
@@ -282,21 +244,24 @@ class _Portal extends State<SiakadPortalScreen> {
     final user = obj(me?['santri']);
     final history = rows(me?['riwayat']);
     final signed = me != null;
-    final masaCard = masaAktifCard();
+    final hasReturnConfirm = history.any((h) => rows(h['perizinan']).any((p) =>
+        p['statusIzin'] == 'AKTIF' &&
+        ['KELUAR_PARE', 'BERHARI_HARI'].contains(p['tipeIzin']) &&
+        p['selfieAt'] == null));
+    final activeExams = rows(me?['ujianAktif']);
     return PopScope(
-        canPop: !widget.isActive ||
-            (widget.onExit == null && detail == null && tab == 0),
+        canPop: !widget.isActive || (widget.onExit == null && detail == null),
         onPopInvokedWithResult: (did, _) {
           if (!did && widget.isActive) back();
         },
         child: Scaffold(
             appBar: AppBar(
                 automaticallyImplyLeading: false,
-                leading: detail != null || !signed
+                leading: detail != null || (!signed && widget.onExit == null)
                     ? IconButton(
                         icon: const Icon(Icons.arrow_back), onPressed: back)
                     : null,
-                title: Text(detail ?? (tab == 3 ? 'Profil' : 'SIAKAD'),
+                title: Text(detail ?? 'SIAKAD',
                     maxLines: 2, style: const TextStyle(fontSize: 17)),
                 actions: [
                   if (signed)
@@ -311,19 +276,6 @@ class _Portal extends State<SiakadPortalScreen> {
                                 isLabelVisible: count > 0,
                                 child: const Icon(
                                     Icons.notifications_outlined)))),
-                  if (signed)
-                    if (MediaQuery.sizeOf(context).width /
-                            MediaQuery.textScalerOf(context).scale(1) <
-                        280)
-                      IconButton(
-                          tooltip: 'Halaman umum',
-                          onPressed: exit,
-                          icon: const Icon(Icons.home_outlined))
-                    else
-                      TextButton.icon(
-                          onPressed: exit,
-                          icon: const Icon(Icons.home_outlined, size: 18),
-                          label: const Text('Halaman umum'))
                 ]),
             body: SafeArea(
                 child: !signed
@@ -366,117 +318,101 @@ class _Portal extends State<SiakadPortalScreen> {
                                     ? 'Muat ulang profil'
                                     : 'Masuk'))
                       ])
-                    : detail != null && detail != 'Semua fitur'
+                    : detail != null
                         ? FeaturePage(
                             key: ValueKey('${user['id']}:$detail'),
                             name: detail!,
                             me: me!,
                             api: api,
                             onChanged: identity)
-                        : tab == 3
-                            ? FeaturePage(
-                                name: 'Akun',
-                                me: me!,
-                                api: api,
-                                onChanged: identity,
-                                onLogout: () async {
-                                  try {
-                                    // Hapus token FCM perangkat sebelum sesi
-                                    // dihapus, agar santri tak lagi menerima
-                                    // push setelah keluar akun.
-                                    await push.unregisterBeforeLogout();
-                                    await api.logout();
-                                  } finally {
-                                    expired();
-                                    if (mounted) setState(() => error = null);
-                                  }
-                                })
-                            : ListView(
-                                padding: const EdgeInsets.all(18),
-                                children: [
-                                    if (error != null)
-                                      Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                              vertical: 12),
-                                          child: Text(error!,
-                                              style: const TextStyle(
-                                                  color: MarkazColors.danger))),
-                                    if (tab == 0 && detail == null) ...[
-                                      WelcomePanel(name: val(user['nama'])),
-                                      const SizedBox(height: 12),
-                                      if (history.isNotEmpty)
-                                        Text(
-                                            "${val(history.first['kelasNama'])} · ${val(history.first['programNama'])}"),
-                                      if (masaCard != null) ...[
-                                        const SizedBox(height: 16),
-                                        masaCard,
-                                      ],
-                                      const SizedBox(height: 16),
-                                      const PrayerPanel(),
-                                      Wrap(
-                                          alignment: WrapAlignment.spaceBetween,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          spacing: 16,
-                                          children: [
-                                            const Text('Fitur santri'),
-                                            TextButton(
-                                                onPressed: () => setState(() =>
-                                                    detail = 'Semua fitur'),
-                                                child:
-                                                    const Text('Semua fitur'))
-                                          ]),
-                                      cards(allowed.take(6).toList()),
-                                      if (history.any((h) =>
-                                          rows(h['perizinan']).any((p) =>
-                                              p['statusIzin'] == 'AKTIF' &&
-                                              ['KELUAR_PARE', 'BERHARI_HARI']
-                                                  .contains(p['tipeIzin']) &&
-                                              p['selfieAt'] == null)))
-                                        ListTile(
+                        : ListView(
+                            padding: const EdgeInsets.all(18),
+                            children: [
+                                if (error != null)
+                                  Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 12),
+                                      child: Text(error!,
+                                          style: const TextStyle(
+                                              color: MarkazColors.danger))),
+                                Card(
+                                    color: MarkazColors.tint,
+                                    child: Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(val(user['nama']),
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .titleMedium
+                                                      ?.copyWith(
+                                                          fontWeight:
+                                                              FontWeight.w700)),
+                                              if (history.isNotEmpty) ...[
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                    "${val(history.first['kelasNama'])} · ${val(history.first['programNama'])}",
+                                                    style: const TextStyle(
+                                                        color:
+                                                            MarkazColors.muted,
+                                                        fontSize: 13)),
+                                              ],
+                                            ]))),
+                                if (hasReturnConfirm ||
+                                    activeExams.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  if (hasReturnConfirm)
+                                    Card(
+                                        child: ListTile(
                                             leading: const Icon(
                                                 Icons.camera_alt_outlined),
                                             title: const Text(
                                                 'Konfirmasi kembali'),
                                             subtitle: const Text(
                                                 'Lihat tasrih aktif'),
-                                            onTap: () => open(features[4])),
-                                      for (final u
-                                          in rows(me?['ujianAktif']).take(1))
-                                        ListTile(
+                                            trailing: const Icon(
+                                                Icons.chevron_right),
+                                            onTap: () => open(
+                                                features.firstWhere((f) =>
+                                                    f.title == 'Perizinan')))),
+                                  for (final u in activeExams.take(2))
+                                    Card(
+                                        child: ListTile(
+                                            leading:
+                                                const Icon(Icons.quiz_outlined),
                                             title: Text(val(u['nama'])),
-                                            trailing:
-                                                const Icon(Icons.chevron_right),
-                                            onTap: () => open(features[2]))
-                                    ] else ...[
-                                      Text(
-                                          detail ??
-                                              (tab == 1
-                                                  ? 'Akademik'
-                                                  : 'Layanan santri'),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .headlineSmall),
-                                      const SizedBox(height: 16),
-                                      cards(allowed
-                                          .where((f) =>
-                                              detail != null || f.tab == tab)
-                                          .toList())
-                                    ]
-                                  ])),
-            bottomNavigationBar: !signed
-                ? null
-                : MarkazNavigation(
-                    index: tab,
-                    onSelect: (v) => setState(() {
-                          tab = v;
-                          detail = null;
-                        }),
-                    items: const [
-                        (Icons.home_rounded, 'Beranda'),
-                        (Icons.menu_book_rounded, 'Akademik'),
-                        (Icons.assignment_rounded, 'Layanan'),
-                        (Icons.person_rounded, 'Akun'),
-                      ])));
+                                            subtitle: const Text(
+                                                'Ujian sedang aktif'),
+                                            trailing: const Icon(
+                                                Icons.chevron_right),
+                                            onTap: () => open(
+                                                features.firstWhere((f) =>
+                                                    f.title == 'Ujian')))),
+                                ],
+                                const SizedBox(height: 12),
+                                SegmentedButton<int>(
+                                  segments: const [
+                                    ButtonSegment(
+                                        value: 1,
+                                        icon: Icon(Icons.menu_book_rounded,
+                                            size: 18),
+                                        label: Text('Akademik')),
+                                    ButtonSegment(
+                                        value: 2,
+                                        icon: Icon(Icons.assignment_rounded,
+                                            size: 18),
+                                        label: Text('Layanan')),
+                                  ],
+                                  selected: {tab == 2 ? 2 : 1},
+                                  onSelectionChanged: (s) =>
+                                      setState(() => tab = s.first),
+                                ),
+                                const SizedBox(height: 16),
+                                cards(allowed
+                                    .where((f) => f.tab == (tab == 2 ? 2 : 1))
+                                    .toList())
+                              ]))));
   }
 }

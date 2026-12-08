@@ -220,4 +220,38 @@ void main() {
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('BYOD violation warns twice then auto-submits on third violation',
+      (t) async {
+    final api = SyncApi();
+    addTearDown(api.dispose);
+    await t.pumpWidget(
+        app(ExamPage(api: api, data: data, owner: '1', tauzi: false)));
+    await t.pumpAndSettle();
+
+    Future<void> sendViolation() async {
+      final codec = const StandardMethodCodec();
+      final bytes = codec.encodeMethodCall(const MethodCall('violation', {
+        'type': 'focus_lost',
+        'message': 'Fokus layar terdeteksi berpindah ke luar aplikasi ujian.',
+      }));
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage('markaz/exam', bytes, (_) {});
+      await t.pump();
+    }
+
+    await sendViolation();
+    expect(find.textContaining('Peringatan pengawasan (1/2)'), findsOneWidget);
+    expect(find.text('Soal 1 dari 1'), findsOneWidget);
+
+    await sendViolation();
+    expect(find.textContaining('Peringatan pengawasan (2/2)'), findsOneWidget);
+    expect(find.text('Soal 1 dari 1'), findsOneWidget);
+
+    await sendViolation();
+    await t.pumpAndSettle();
+    expect(api.last?['reason'], 'LOCK_LOST');
+    expect(find.text('Jawaban diterima server'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
 }

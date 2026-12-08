@@ -284,6 +284,39 @@ class PreviewApi extends SantriApi {
           'bolehMemilih': true,
           'sudahMemilih': false
         },
+      '/api/santri/tadrib-funun' => {
+          'dufahAktif': 'Duf’ah 95',
+          'pendaftaranDibuka': true,
+          'sudahDaftar': false,
+          'jenisTerdaftarIds': [],
+          'jenisList': [
+            {
+              'id': 'tf1',
+              'nama': 'Kaligrafi Arab',
+              'deskripsi': 'Seni khat naskhi dan tsuluts',
+              'minHadir': 4
+            }
+          ],
+          'riwayat': [
+            {
+              'id': 'tfr1',
+              'dufahNama': 'Duf’ah 94',
+              'tanggalDaftar': '2026-10-01',
+              'jenis': {'id': 'tf1', 'nama': 'Kaligrafi Arab'},
+              'kehadiran': 4,
+              'minHadir': 4,
+              'eligible': true,
+              'diterbitkan': false,
+              'hadir': [
+                {
+                  'pertemuanKe': 1,
+                  'tanggal': '2026-10-05',
+                  'pencatat': 'Musyrif Contoh'
+                }
+              ]
+            }
+          ]
+        },
       '/api/santri/me/tauzi' => {
           'riwayat': {
             'program': {'nama_indo': 'I’dad Tsani'}
@@ -377,6 +410,7 @@ void main() {
     'Perizinan',
     'Ujian',
     'Tasmi’',
+    'Tadrib Funun',
     'Berita Acara',
     'Daftar ulang',
     'Check out',
@@ -408,15 +442,17 @@ void main() {
     });
   }
   testWidgets(
-      'Profile shows calendar birth date, empty photo and edit validation',
+      'Profile shows residence, active class/period, empty photo and edit validation',
       (t) async {
     final api = PreviewApi();
     addTearDown(api.dispose);
     await t.pumpWidget(preview('Akun', api));
     await t.pumpAndSettle();
     expect(find.text('NIS 001234'), findsOneWidget);
-    expect(find.text('09-03-2004'), findsOneWidget);
-    expect(find.textContaining('T00:00'), findsNothing);
+    expect(find.text('Tempat tinggal'), findsOneWidget);
+    expect(find.text('Kelas & periode aktif'), findsOneWidget);
+    expect(find.text('Data pribadi'), findsNothing);
+    expect(find.text('09-03-2004'), findsNothing);
     final photo = t.widget<Container>(
         find.byKey(const ValueKey('profile-photo-placeholder')));
     expect(photo.child, isNull);

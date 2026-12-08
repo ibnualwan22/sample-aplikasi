@@ -1,18 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:qcf_quran_lite/qcf_quran_lite.dart';
 
 import '../data/quran_pages.dart';
+import '../services/quran_audio_service.dart';
 import '../services/quran_reading_service.dart';
 import '../theme/markaz_theme.dart';
+import '../widgets/quran_audio_bar.dart';
 import '../widgets/quran_reader_header.dart';
 import '../widgets/quran_reader_sheets.dart';
+import 'quran_share_screen.dart';
 import 'quran_tajwid_guide_screen.dart';
+import 'tafsir_screen.dart';
 
 /// MODE 1 — baca Al-Qur'an per halaman (mushaf Madani, 604 halaman)
-/// dengan font QCF Hafs + warna tajwid, ala NU Online.
-///
-/// Palet aplikasi: latar ink di header, pil emas, halaman terang ivory
-/// / gelap hitam. TIDAK ada hijau/teal di fitur ini.
+/// dengan font QCF Hafs + warna tajwid.
 class QuranReaderScreen extends StatefulWidget {
   const QuranReaderScreen({
     super.key,
@@ -35,46 +38,127 @@ class QuranReaderScreen extends StatefulWidget {
 class _QuranReaderScreenState extends State<QuranReaderScreen> {
   late final PageController _controller;
   late int _currentPage;
-  bool _dark = false;
+  String _paperTheme = QuranReadingService.paperWhite;
   bool _tajwidOn = true;
+  bool _showTranslation = true;
+  bool _showTransliteration = true;
   double _fontSize = 26;
+  double _translationFontSize = 14;
+  String _qariCode = '05';
+  bool _audioAutoNext = true;
+  bool _audioRepeat = false;
   List<HighlightVerse> _highlights = const [];
+  final QuranAudioService _audio = QuranAudioService.instance;
+
+  bool get _dark => _paperTheme == QuranReadingService.paperDark;
+
+  Color get _paperColor {
+    switch (_paperTheme) {
+      case QuranReadingService.paperCream:
+        return MarkazColors.ivory;
+      case QuranReadingService.paperDark:
+        return Colors.black;
+      case QuranReadingService.paperWhite:
+      default:
+        return Colors.white;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _currentPage = widget.initialPage.clamp(1, 604);
     _controller = PageController(initialPage: _currentPage - 1);
+    _audio.addListener(_onAudioChanged);
     _loadPrefs();
     _loadHighlights();
+    _recordPageHistory(_currentPage);
   }
 
   @override
   void dispose() {
+    _audio.removeListener(_onAudioChanged);
     _controller.dispose();
     super.dispose();
+  }
+
+  void _onAudioChanged() {
+    if (!mounted) return;
+    final s = _audio.currentSurah;
+    final a = _audio.currentAyah;
+    if (s != null && a != null) {
+      try {
+        final audioPage = getPageNumber(s, a);
+        if (audioPage != _currentPage && _controller.hasClients) {
+          _controller.animateToPage(
+            audioPage - 1,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
+      } catch (_) {}
+    }
+    _loadHighlights();
+  }
+
+  Future<void> _recordPageHistory(int page) async {
+    final surah = _surahOfPage(page);
+    int ayah = 1;
+    try {
+      final data = getPageData(page);
+      if (data.isNotEmpty) ayah = data.first['start'] as int;
+    } catch (_) {}
+    await QuranReadingService.recordHistory(
+      surah: surah,
+      ayah: ayah,
+      page: page,
+      mode: QuranReadingService.modePage,
+    );
   }
 
   Future<void> _loadPrefs() async {
     final prefs = await QuranReadingService.getPrefs();
     if (!mounted) return;
     setState(() {
-      _dark = prefs['readerDark'] == true;
+      _paperTheme =
+          (prefs['paperTheme'] as String?) ?? QuranReadingService.paperWhite;
       _tajwidOn = prefs['tajwidOn'] != false;
+      _showTranslation = prefs['showTranslation'] != false;
+      _showTransliteration = prefs['showTransliteration'] != false;
       final size = prefs['ayahFontSize'];
       if (size is num) _fontSize = size.toDouble();
+      final trSize = prefs['translationFontSize'];
+      if (trSize is num) _translationFontSize = trSize.toDouble();
+      _qariCode = (prefs['qariCode'] as String?) ?? '05';
+      _audioAutoNext = prefs['audioAutoNext'] != false;
+      _audioRepeat = prefs['audioRepeat'] == true;
     });
   }
 
   Future<void> _loadHighlights() async {
     final highlights = <HighlightVerse>[];
-    if (widget.initialSurah != null && widget.initialAyah != null) {
+    if (_audio.isActive) {
+      final s = _audio.currentSurah!;
+      final a = _audio.currentAyah!;
+      int p = _currentPage;
+      try {
+        p = getPageNumber(s, a);
+      } catch (_) {}
+      highlights.add(
+        HighlightVerse(
+          surah: s,
+          verseNumber: a,
+          page: p,
+          color: MarkazColors.gold.withValues(alpha: 0.38),
+        ),
+      );
+    } else if (widget.initialSurah != null && widget.initialAyah != null) {
       highlights.add(
         HighlightVerse(
           surah: widget.initialSurah!,
           verseNumber: widget.initialAyah!,
           page: _currentPage,
-          color: MarkazColors.gold.withValues(alpha: 0.35),
+          color: MarkazColors.gold.withValues(alpha: 0.32),
         ),
       );
     } else {
@@ -88,7 +172,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
             surah: last['surah'] as int,
             verseNumber: last['ayah'] as int,
             page: last['page'] as int,
-            color: MarkazColors.gold.withValues(alpha: 0.35),
+            color: MarkazColors.gold.withValues(alpha: 0.28),
           ),
         );
       }
@@ -105,9 +189,12 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     return getSurahForPage(page);
   }
 
-  Future<void> _toggleDark() async {
-    setState(() => _dark = !_dark);
-    await QuranReadingService.updatePref('readerDark', _dark);
+  Future<void> _cyclePaperTheme() async {
+    final next = _dark
+        ? QuranReadingService.paperWhite
+        : QuranReadingService.paperDark;
+    setState(() => _paperTheme = next);
+    await QuranReadingService.updatePref('paperTheme', next);
   }
 
   void _openJump() {
@@ -123,15 +210,18 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     );
   }
 
-  void _openFontSize() {
-    showQuranFontSizeSheet(
-      context,
-      currentSize: _fontSize,
-      noteMushaf: true,
-      onSelected: (size) async {
-        setState(() => _fontSize = size);
-        await QuranReadingService.updatePref('ayahFontSize', size);
-      },
+  void _openTafsir(int surah, int ayah) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.94,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: TafsirScreen(initialSurah: surah, initialAyah: ayah),
+        ),
+      ),
     );
   }
 
@@ -139,19 +229,52 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     showQuranReaderSettings(
       context,
       tajwidOn: _tajwidOn,
-      isDark: _dark,
+      paperTheme: _paperTheme,
       ayahFontSize: _fontSize,
+      translationFontSize: _translationFontSize,
+      showTranslation: _showTranslation,
+      showTransliteration: _showTransliteration,
+      qariCode: _qariCode,
+      audioAutoNext: _audioAutoNext,
+      audioRepeat: _audioRepeat,
       onTajwidChanged: (v) async {
         setState(() => _tajwidOn = v);
         await QuranReadingService.updatePref('tajwidOn', v);
       },
-      onDarkChanged: (v) async {
-        setState(() => _dark = v);
-        await QuranReadingService.updatePref('readerDark', v);
+      onPaperThemeChanged: (v) async {
+        setState(() => _paperTheme = v);
+        await QuranReadingService.updatePref('paperTheme', v);
       },
       onFontSizeChanged: (size) async {
         setState(() => _fontSize = size);
         await QuranReadingService.updatePref('ayahFontSize', size);
+      },
+      onTranslationFontSizeChanged: (size) async {
+        setState(() => _translationFontSize = size);
+        await QuranReadingService.updatePref('translationFontSize', size);
+      },
+      onShowTranslationChanged: (v) async {
+        setState(() => _showTranslation = v);
+        await QuranReadingService.updatePref('showTranslation', v);
+      },
+      onShowTransliterationChanged: (v) async {
+        setState(() => _showTransliteration = v);
+        await QuranReadingService.updatePref('showTransliteration', v);
+      },
+      onQariChanged: (code) async {
+        setState(() => _qariCode = code);
+        await QuranReadingService.updatePref('qariCode', code);
+        unawaited(_audio.syncPrefs());
+      },
+      onAudioAutoNextChanged: (v) async {
+        setState(() => _audioAutoNext = v);
+        await QuranReadingService.updatePref('audioAutoNext', v);
+        unawaited(_audio.syncPrefs());
+      },
+      onAudioRepeatChanged: (v) async {
+        setState(() => _audioRepeat = v);
+        await QuranReadingService.updatePref('audioRepeat', v);
+        unawaited(_audio.syncPrefs());
       },
       onOpenGuide: () {
         Navigator.of(context).push(
@@ -163,7 +286,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     );
   }
 
-  void _onLongPressAyah(int surah, int verse) {
+  void _openAyahMenu(int surah, int verse) {
     int page = _currentPage;
     try {
       page = getPageNumber(surah, verse);
@@ -174,7 +297,17 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
       ayah: verse,
       page: page,
       mode: QuranReadingService.modePage,
+      showTafsir: true,
       isDark: _dark,
+      onOpenTafsir: () => _openTafsir(surah, verse),
+      onPlayAudio: () => _audio.playAyah(surah, verse),
+      onShareAyah: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => QuranShareScreen(surah: surah, ayah: verse),
+          ),
+        );
+      },
       onAfterChange: _loadHighlights,
     );
   }
@@ -183,29 +316,39 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
   Widget build(BuildContext context) {
     final surah = _surahOfPage(_currentPage);
     final juz = getJuzForPage(_currentPage);
+    final screenW = MediaQuery.sizeOf(context).width;
+    final hPad = (screenW * 0.055).clamp(18.0, 34.0);
     return Scaffold(
-      backgroundColor: _dark ? Colors.black : MarkazColors.ivory,
+      backgroundColor: _paperColor,
       appBar: QuranReaderHeader(
-        line1: 'Halaman $_currentPage, Juz $juz',
+        line1: 'Halaman $_currentPage • Juz $juz',
         line2: surahNamesLatin[surah],
         isDark: _dark,
         onBack: () => Navigator.of(context).pop(),
         onPillTap: _openJump,
-        onFontSize: _openFontSize,
         onInfo: () => showQuranSurahInfoSheet(context, surah: surah),
-        onJump: _openJump,
-        onToggleDark: _toggleDark,
+        onToggleDark: _cyclePaperTheme,
         onSettings: _openSettings,
       ),
+      bottomNavigationBar: QuranAudioBar(isDark: _dark),
       body: SafeArea(
         top: false,
         child: QuranPageView(
           pageController: _controller,
           isTajweed: _tajwidOn,
           isDarkMode: _dark,
+          pageBackgroundColor: _paperColor,
+          pagePadding: EdgeInsets.symmetric(horizontal: hPad, vertical: 12),
+          twoPagePadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           highlights: _highlights,
-          onPageChanged: (page) => setState(() => _currentPage = page),
-          onLongPress: _onLongPressAyah,
+          onPageChanged: (page) {
+            setState(() => _currentPage = page);
+            unawaited(_recordPageHistory(page));
+          },
+          onWordTap: (surah, verse, _, __) => _openAyahMenu(surah, verse),
+          onAyahNumberTap: _openAyahMenu,
+          onLongPress: _openAyahMenu,
         ),
       ),
     );

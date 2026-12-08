@@ -230,70 +230,77 @@ extension _ProfileView on _Page {
                     ]))));
   }
 
-  List<Widget> profileContent() => [
-        profileHeader(),
-        profileGroup('Data pribadi', Icons.badge_outlined, [
-          ('Tempat lahir', user['tempatLahir']),
-          ('Tanggal lahir', date(user['tanggalLahir'])),
-          ('Alamat', user['alamat']),
-        ]),
-        profileGroup('Tempat tinggal', Icons.home_outlined, [
-          ('Sakan', user['sakan']),
-          ('Kamar', user['kamar']),
-          ('Nomor lemari', user['nomorLemari']),
-        ]),
-        profileGroup(
-            'Masa belajar',
-            Icons.school_outlined,
-            [
-              ('Bulan ke-', user['bulanKe']),
-              (
-                'Masa aktif',
-                adjustDufahName(val(obj(
-                    obj(data['data'])['masaAktif'])['berakhirPadaDufahNama']))
-              ),
-            ],
-            footer: profileAction(
-                'Ubah bulan belajar', Icons.edit_outlined, editStudyMonth)),
-        profileAction('Kartu santri', Icons.credit_card_outlined, () async {
-          // The PPDB file provider must never receive the SIAKAD session cookie.
-          final r = await http
-              .get(Uri.https('ppdb.markazarabiyah.site',
-                  '/api/digital-card/siakad/${user['id']}', {'download': '1'}))
-              .timeout(const Duration(seconds: 25));
-          if (r.statusCode != 200)
-            throw const PortalError('Kartu santri belum tersedia.');
-          final b = r.bodyBytes;
-          final mime = b.length > 4 &&
-                  b[0] == 0x25 &&
-                  b[1] == 0x50 &&
-                  b[2] == 0x44 &&
-                  b[3] == 0x46
-              ? 'application/pdf'
-              : b.length > 4 && b[0] == 0x89 && b[1] == 0x50
-                  ? 'image/png'
-                  : b.length > 3 && b[0] == 0xff && b[1] == 0xd8
-                      ? 'image/jpeg'
-                      : null;
-          if (mime == null)
-            throw const PortalError('Format kartu santri tidak didukung.');
-          if (mounted)
-            await Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => SantriFileView(
-                        title: 'Kartu santri',
-                        bytes: b,
-                        type: mime,
-                        filename:
-                            'kartu-santri.${mime == 'image/jpeg' ? 'jpg' : mime.split('/').last}')));
-        }),
-        const Divider(color: MarkazColors.line),
-        profileAction('Keluar akun', Icons.logout, () async {
-          if (await confirm(
-              'Keluar akun?', 'Sesi SIAKAD di perangkat ini akan dihapus.')) {
-            await widget.onLogout?.call();
-          }
-        }, danger: true),
-      ];
+  List<Widget> profileContent() {
+    final activeHistory =
+        history.isNotEmpty ? history.first : const <String, dynamic>{};
+    return [
+      profileHeader(),
+      profileGroup('Tempat tinggal', Icons.home_outlined, [
+        ('Sakan', user['sakan']),
+        ('Kamar', user['kamar']),
+        ('Nomor lemari', user['nomorLemari']),
+      ]),
+      profileGroup('Kelas & periode aktif', Icons.class_outlined, [
+        ('Program', activeHistory['programNama']),
+        ('Kelas', activeHistory['kelasNama']),
+        ('Periode aktif', adjustDufahName(val(activeHistory['dufahNama']))),
+      ]),
+      profileGroup(
+          'Masa belajar',
+          Icons.school_outlined,
+          [
+            ('Bulan ke-', user['bulanKe']),
+            (
+              'Masa aktif',
+              adjustDufahName(val(obj(
+                  obj(data['data'])['masaAktif'])['berakhirPadaDufahNama']))
+            ),
+          ],
+          footer: profileAction(
+              'Ubah bulan belajar', Icons.edit_outlined, editStudyMonth)),
+      profileAction('Kartu santri', Icons.credit_card_outlined, () async {
+        // The PPDB file provider must never receive the SIAKAD session cookie.
+        final r = await http
+            .get(Uri.https('ppdb.markazarabiyah.site',
+                '/api/digital-card/siakad/${user['id']}', {'download': '1'}))
+            .timeout(const Duration(seconds: 25));
+        if (r.statusCode != 200) {
+          throw const PortalError('Kartu santri belum tersedia.');
+        }
+        final b = r.bodyBytes;
+        final mime = b.length > 4 &&
+                b[0] == 0x25 &&
+                b[1] == 0x50 &&
+                b[2] == 0x44 &&
+                b[3] == 0x46
+            ? 'application/pdf'
+            : b.length > 4 && b[0] == 0x89 && b[1] == 0x50
+                ? 'image/png'
+                : b.length > 3 && b[0] == 0xff && b[1] == 0xd8
+                    ? 'image/jpeg'
+                    : null;
+        if (mime == null) {
+          throw const PortalError('Format kartu santri tidak didukung.');
+        }
+        if (mounted) {
+          await Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => SantriFileView(
+                      title: 'Kartu santri',
+                      bytes: b,
+                      type: mime,
+                      filename:
+                          'kartu-santri.${mime == 'image/jpeg' ? 'jpg' : mime.split('/').last}')));
+        }
+      }),
+      const Divider(color: MarkazColors.line),
+      profileAction('Keluar akun', Icons.logout, () async {
+        if (await confirm(
+            'Keluar akun?', 'Sesi SIAKAD di perangkat ini akan dihapus.')) {
+          await widget.onLogout?.call();
+        }
+      }, danger: true),
+    ];
+  }
 }

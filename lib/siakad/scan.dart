@@ -1,4 +1,5 @@
 import '../widgets/markaz_components.dart';
+import '../widgets/qr_brightness.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -127,9 +128,10 @@ class _Scan extends State<ScanMode> {
                               Flexible(
                                   child: AspectRatio(
                                       aspectRatio: 1,
-                                      child: QrImageView(
-                                          data: widget.payload,
-                                          backgroundColor: Colors.white))),
+                                      child: QrBrightness(
+                                          child: QrImageView(
+                                              data: widget.payload,
+                                              backgroundColor: Colors.white)))),
                               const SizedBox(height: 20),
                               const Text(
                                   'Tunjukkan QR kepada petugas dan tunggu konfirmasi.')

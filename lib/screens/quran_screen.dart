@@ -43,8 +43,9 @@ class _QuranScreenState extends State<QuranScreen>
   late final TabController _tabController;
   int _tabIndex = 0;
 
-  /// Riwayat baca (penanda terakhir + bookmark).
+  /// Riwayat baca (penanda terakhir, riwayat otomatis, dan bookmark).
   Map<String, dynamic>? _lastRead;
+  List<Map<String, dynamic>> _history = [];
   List<Map<String, dynamic>> _bookmarks = [];
   bool _historyLoading = true;
 
@@ -175,10 +176,12 @@ class _QuranScreenState extends State<QuranScreen>
 
   Future<void> _loadHistory() async {
     final last = await QuranReadingService.getLastRead();
+    final history = await QuranReadingService.getHistory();
     final bookmarks = await QuranReadingService.getBookmarks();
     if (!mounted) return;
     setState(() {
       _lastRead = last;
+      _history = history;
       _bookmarks = bookmarks;
       _historyLoading = false;
     });
@@ -419,17 +422,21 @@ class _QuranScreenState extends State<QuranScreen>
     return (surah: s, ayah: 1);
   }
 
-  /// Kata pertama ayat (untuk baris juz, ala NU Online).
+  /// Penggalan awal ayat (3–4 kata) untuk baris juz, membersihkan simbol
+  /// Rub' el Hizb (۞) & waqaf agar bukan sekadar tanda bintang.
   String _juzFirstWord(int surah, int ayah) {
     try {
-      final text = getVerse(surah, ayah);
-      final words = text
+      final text = getVerse(surah, ayah)
+          .replaceAll(RegExp(r'[\u06DE\u06E9\u06D6-\u06DC\u06DF-\u06ED]'), ' ')
+          .replaceAll(RegExp(r'[\u0660-\u0669\u06F0-\u06F90-9]+'), '')
           .replaceAll('\n', ' ')
-          .trim()
+          .trim();
+      final words = text
           .split(RegExp(r'\s+'))
           .where((w) => w.isNotEmpty)
           .toList();
-      return words.isEmpty ? '' : words.first;
+      if (words.isEmpty) return '';
+      return words.take(4).join(' ');
     } catch (_) {
       return '';
     }
@@ -462,17 +469,6 @@ class _QuranScreenState extends State<QuranScreen>
       return 'QS. ${surahNamesLatin[surah]} $surah: Ayat $ayah';
     }
     return 'Halaman $page';
-  }
-
-  Future<void> _openLastRead() async {
-    final last = _lastRead;
-    if (last == null) return;
-    await _openInMode(
-      mode: last['mode'] as String? ?? QuranReadingService.modePage,
-      page: last['page'] as int? ?? 1,
-      surah: last['surah'] as int?,
-      ayah: last['ayah'] as int?,
-    );
   }
 
   Future<void> _openBookmark(Map<String, dynamic> b) async {
@@ -548,11 +544,9 @@ class _QuranScreenState extends State<QuranScreen>
                         runSpacing: 4,
                         children: [
                           FilledButton.icon(
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const MushafViewerScreen(),
-                              ),
+                            onPressed: () => _openInMode(
+                              mode: QuranReadingService.modeMushaf,
+                              page: 1,
                             ),
                             icon: const Icon(
                               Icons.auto_stories_outlined,
@@ -670,17 +664,19 @@ class _QuranScreenState extends State<QuranScreen>
       );
     }
     if (surahs.isEmpty) {
-      return Center(
-        child: MarkazState(
-          title: _surahs.isEmpty
-              ? 'Surah belum dapat dimuat'
-              : 'Tidak ditemukan',
-          message: _surahs.isEmpty
-              ? 'Periksa koneksi lalu coba lagi. Mushaf yang sudah diunduh tetap dapat dibuka.'
-              : 'Coba nama atau nomor yang lain.',
-          pose: _surahs.isEmpty ? MascotPose.help : MascotPose.empty,
-          actionLabel: _surahs.isEmpty ? 'Coba lagi' : 'Hapus pencarian',
-          onAction: _surahs.isEmpty ? _fetch : _search.clear,
+      return SingleChildScrollView(
+        child: Center(
+          child: MarkazState(
+            title: _surahs.isEmpty
+                ? 'Surah belum dapat dimuat'
+                : 'Tidak ditemukan',
+            message: _surahs.isEmpty
+                ? 'Periksa koneksi lalu coba lagi. Mushaf yang sudah diunduh tetap dapat dibuka.'
+                : 'Coba nama atau nomor yang lain.',
+            pose: _surahs.isEmpty ? MascotPose.help : MascotPose.empty,
+            actionLabel: _surahs.isEmpty ? 'Coba lagi' : 'Hapus pencarian',
+            onAction: _surahs.isEmpty ? _fetch : _search.clear,
+          ),
         ),
       );
     }
@@ -708,13 +704,15 @@ class _QuranScreenState extends State<QuranScreen>
 
   Widget _juzList(List<int> juz) {
     if (juz.isEmpty) {
-      return Center(
-        child: MarkazState(
-          title: 'Tidak ditemukan',
-          message: 'Coba nomor juz yang lain.',
-          pose: MascotPose.empty,
-          actionLabel: 'Hapus pencarian',
-          onAction: _search.clear,
+      return SingleChildScrollView(
+        child: Center(
+          child: MarkazState(
+            title: 'Tidak ditemukan',
+            message: 'Coba nomor juz yang lain.',
+            pose: MascotPose.empty,
+            actionLabel: 'Hapus pencarian',
+            onAction: _search.clear,
+          ),
         ),
       );
     }
@@ -756,16 +754,18 @@ class _QuranScreenState extends State<QuranScreen>
         ),
       );
     }
-    final last = _lastRead;
+    final last = _lastRead ?? (_history.isNotEmpty ? _history.first : null);
     final bookmarks = _bookmarks;
-    if (last == null && bookmarks.isEmpty) {
-      return const Center(
-        child: MarkazState(
-          title: 'Belum ada penanda',
-          message:
-              'Tandai ayat atau halaman lewat menu saat membaca (tekan lama '
-              'ayat, atau tombol penanda di mushaf).',
-          pose: MascotPose.empty,
+    final recent = _history;
+    if (last == null && bookmarks.isEmpty && recent.isEmpty) {
+      return const SingleChildScrollView(
+        child: Center(
+          child: MarkazState(
+            title: 'Belum ada riwayat bacaan',
+            message:
+                'Mulai membaca surah/juz atau tandai ayat lewat menu saat membaca.',
+            pose: MascotPose.empty,
+          ),
         ),
       );
     }
@@ -773,9 +773,9 @@ class _QuranScreenState extends State<QuranScreen>
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       children: [
         if (last != null) ...[
-          const Text(
-            'Terakhir dibaca',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          Text(
+            _lastRead != null ? 'Terakhir dibaca' : 'Bacaan terakhir',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
           const SizedBox(height: 8),
           Card(
@@ -804,7 +804,13 @@ class _QuranScreenState extends State<QuranScreen>
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: _openLastRead,
+                      onPressed: () => _openInMode(
+                        mode: last['mode'] as String? ??
+                            QuranReadingService.modePage,
+                        page: last['page'] as int? ?? 1,
+                        surah: last['surah'] as int?,
+                        ayah: last['ayah'] as int?,
+                      ),
                       icon: const Icon(Icons.play_arrow, size: 20),
                       label: const Text('Lanjutkan'),
                     ),
@@ -841,6 +847,42 @@ class _QuranScreenState extends State<QuranScreen>
                   },
                 ),
                 onTap: () => _openBookmark(b),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (recent.isNotEmpty) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Riwayat bacaan',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              TextButton(
+                onPressed: () async {
+                  await QuranReadingService.clearHistory();
+                  _loadHistory();
+                },
+                child: const Text('Bersihkan'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ...recent.map(
+            (h) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: const Icon(Icons.history_rounded,
+                    color: MarkazColors.muted),
+                title: Text(_positionTitle(h)),
+                subtitle: Text(
+                  '${_modeLabel(h['mode'] as String? ?? 'page')} • '
+                  'Hal. ${h['page'] ?? 1} • '
+                  '${_formatTime(h['updatedAt'] as int? ?? 0)}',
+                ),
+                onTap: () => _openBookmark(h),
               ),
             ),
           ),

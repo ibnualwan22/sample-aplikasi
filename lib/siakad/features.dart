@@ -36,12 +36,14 @@ class FeaturePage extends StatefulWidget {
       required this.me,
       required this.api,
       required this.onChanged,
-      this.onLogout});
+      this.onLogout,
+      this.footer = const []});
   final String name;
   final Json me;
   final SantriApi api;
   final Future<void> Function() onChanged;
   final Future<void> Function()? onLogout;
+  final List<Widget> footer;
   @override
   State<FeaturePage> createState() => _Page();
 }
@@ -50,6 +52,8 @@ class _Page extends State<FeaturePage> {
   String? selectedPeriod;
   String attendanceCategory = 'Kelas';
   String recordFilter = 'Semua';
+  String daftarUlangKategori = 'ALL';
+  String? tadribJenisId;
   String searchQuery = '';
   // Ubudiyah (Qism): kegiatan terpilih + draf absen hari ini.
   // Kunci draf: '<kegiatan>:<riwayatId>'.
@@ -128,6 +132,7 @@ class _Page extends State<FeaturePage> {
         'WhatsApp AI': 'me/no-wa',
         'Pemilihan': election,
         'Tasmi’': 'tasmi',
+        'Tadrib Funun': 'tadrib-funun',
         'Nadi Hufadz': 'nadi-hufadz',
         'Galeri': 'arsip-galeri',
         'Denah Sakan': 'denah-lokasi',
@@ -500,23 +505,32 @@ class _Page extends State<FeaturePage> {
           title:
               Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
           children: cs));
-  Future<void> document(String kind, dynamic id) async {
-    final d = obj(
-        await get('/api/mobile/dokumen/$kind/${Uri.encodeComponent(val(id))}'));
+  Future<void> document(String kind, dynamic id,
+      {String? title, String? query}) async {
+    final suffix = query == null || query.isEmpty ? '' : '?$query';
+    final d = obj(await get(
+        '/api/mobile/dokumen/$kind/${Uri.encodeComponent(val(id))}$suffix'));
     final format = PdfPageFormat((d['width'] as num) * PdfPageFormat.mm,
         (d['height'] as num) * PdfPageFormat.mm);
     final bytes = await Printing.convertHtml(
         html: d['html'], baseUrl: api.origin.toString(), format: format);
     if (!mounted) return;
+    final resolvedTitle = title ??
+        switch (kind) {
+          'transkrip' => 'Transkrip nilai',
+          'syahadah-offline' => 'Syahadah Baru',
+          'tadrib-funun' => 'Syahadah Tadrib Funun',
+          _ => 'Syahadah',
+        };
     await Navigator.push(
         context,
         MaterialPageRoute(
             builder: (_) => SantriFileView(
-                title: kind == 'transkrip' ? 'Transkrip nilai' : 'Syahadah',
+                title: resolvedTitle,
                 bytes: bytes,
                 type: 'application/pdf',
                 filename: '$kind.pdf',
-                exportPng: kind == 'nadi')));
+                exportPng: kind != 'transkrip')));
   }
 
   @override
@@ -557,7 +571,8 @@ class _Page extends State<FeaturePage> {
                     title: 'Belum ada data $name',
                     message: 'Data akan ditampilkan di sini saat tersedia.')
               else
-                ...cs
+                ...cs,
+              ...widget.footer,
             ]));
     // Ubudiyah: tombol Simpan menempel di bawah (tidak ikut scroll).
     if (name == 'Qism Ubudiyah' && !loading && error == null) {

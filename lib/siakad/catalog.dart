@@ -25,6 +25,12 @@ const features = <Feature>[
     tab: 1,
     role: 'isHufadz'
   ),
+  (
+    title: 'Tadrib Funun',
+    icon: Icons.auto_awesome_rounded,
+    tab: 2,
+    role: null
+  ),
   (title: 'Check out', icon: Icons.door_front_door_rounded, tab: 2, role: null),
   (title: 'Denah Sakan', icon: Icons.map_rounded, tab: 2, role: null),
   (title: 'Galeri', icon: Icons.photo_library_rounded, tab: 2, role: null),

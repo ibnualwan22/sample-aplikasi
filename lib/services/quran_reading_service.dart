@@ -2,17 +2,11 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Penyimpanan penanda baca + bookmark Al-Qur'an (SharedPreferences, JSON).
-///
-/// Mengikuti gaya [QuranCacheService]: static, key ber-prefix
-/// `quran_reading_`. Data HANYA hilang bila aplikasi di-uninstall /
-/// hapus data — tahan restart dan hapus cache.
-///
-/// Penanda terakhir dibaca bersifat SATU posisi global untuk semua mode
-/// baca, dan HANYA disimpan secara eksplisit (long-press / tombol menu),
-/// tidak otomatis tiap ganti halaman.
+/// Penyimpanan penanda baca, riwayat otomatis, bookmark, dan preferensi
+/// Al-Qur'an (SharedPreferences, JSON).
 class QuranReadingService {
   static const String _lastReadKey = 'quran_reading_last_read';
+  static const String _historyKey = 'quran_reading_history';
   static const String _bookmarksKey = 'quran_reading_bookmarks';
   static const String _prefsKey = 'quran_reading_prefs';
 
@@ -22,10 +16,13 @@ class QuranReadingService {
   static const String modeAyah = 'ayah';
   static const String modeMushaf = 'mushaf';
 
+  /// Tema kertas reader: 'white' (putih bersih, tajwid paling jelas),
+  /// 'cream' (krem nyaman), 'dark' (malam).
+  static const String paperWhite = 'white';
+  static const String paperCream = 'cream';
+  static const String paperDark = 'dark';
+
   // ── Penanda terakhir dibaca (SATU posisi global) ───────────────────
-  // {surah: int?, ayah: int?, page: int, mode: String, updatedAt: int}
-  // surah/ayah null = penanda halaman saja (mis. hal. 605–608 mushaf JPG
-  // yang tidak punya ayat).
 
   static Future<Map<String, dynamic>?> getLastRead() async {
     final prefs = await SharedPreferences.getInstance();
@@ -45,16 +42,15 @@ class QuranReadingService {
     required String mode,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _lastReadKey,
-      jsonEncode({
-        'surah': surah,
-        'ayah': ayah,
-        'page': page,
-        'mode': mode,
-        'updatedAt': DateTime.now().millisecondsSinceEpoch,
-      }),
-    );
+    final item = {
+      'surah': surah,
+      'ayah': ayah,
+      'page': page,
+      'mode': mode,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+    await prefs.setString(_lastReadKey, jsonEncode(item));
+    await recordHistory(surah: surah, ayah: ayah, page: page, mode: mode);
   }
 
   static Future<void> clearLastRead() async {
@@ -62,10 +58,47 @@ class QuranReadingService {
     await prefs.remove(_lastReadKey);
   }
 
+  // ── Riwayat bacaan otomatis (hingga 10 entri terakhir) ──────────────
+
+  static Future<List<Map<String, dynamic>>> getHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_historyKey);
+    if (raw == null) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> recordHistory({
+    int? surah,
+    int? ayah,
+    required int page,
+    required String mode,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = await getHistory();
+    final key = '${mode}_${surah ?? 0}_$page';
+    list.removeWhere((e) => '${e['mode']}_${e['surah'] ?? 0}_${e['page']}' == key);
+    list.insert(0, {
+      'surah': surah,
+      'ayah': ayah,
+      'page': page,
+      'mode': mode,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    if (list.length > 10) list.removeRange(10, list.length);
+    await prefs.setString(_historyKey, jsonEncode(list));
+  }
+
+  static Future<void> clearHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_historyKey);
+  }
+
   // ── Bookmark (tanpa batas) ─────────────────────────────────────────
-  // [{id, surah: int?, ayah: int?, page: int, mode: String, createdAt: int}]
-  // id deterministik dari posisi, jadi ayat/halaman yang sama tidak
-  // tersimpan ganda.
 
   static String bookmarkId({int? surah, int? ayah, required int page}) =>
       surah != null ? 's$surah-a$ayah' : 'p$page';
@@ -76,9 +109,7 @@ class QuranReadingService {
     if (raw == null) return [];
     try {
       final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
+      return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     } catch (_) {
       return [];
     }
@@ -125,14 +156,19 @@ class QuranReadingService {
   }
 
   // ── Preferensi baca ────────────────────────────────────────────────
-  // {lastMode: String, readerDark: bool, ayahFontSize: double,
-  //  tajwidOn: bool}
 
   static Map<String, dynamic> defaultPrefs() => {
         'lastMode': modePage,
+        'paperTheme': paperWhite,
         'readerDark': false,
         'ayahFontSize': 26.0,
+        'translationFontSize': 14.0,
         'tajwidOn': true,
+        'showTranslation': true,
+        'showTransliteration': true,
+        'qariCode': '05',
+        'audioAutoNext': true,
+        'audioRepeat': false,
       };
 
   static Future<Map<String, dynamic>> getPrefs() async {
@@ -143,6 +179,9 @@ class QuranReadingService {
     try {
       final saved = Map<String, dynamic>.from(jsonDecode(raw));
       out.addAll(saved);
+      if (!saved.containsKey('paperTheme') && saved['readerDark'] == true) {
+        out['paperTheme'] = paperDark;
+      }
     } catch (_) {}
     return out;
   }
@@ -155,6 +194,11 @@ class QuranReadingService {
   static Future<void> updatePref(String key, dynamic value) async {
     final prefs = await getPrefs();
     prefs[key] = value;
+    if (key == 'paperTheme') {
+      prefs['readerDark'] = value == paperDark;
+    } else if (key == 'readerDark') {
+      prefs['paperTheme'] = value == true ? paperDark : paperWhite;
+    }
     await savePrefs(prefs);
   }
 }

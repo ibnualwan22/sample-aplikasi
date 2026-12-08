@@ -1,6 +1,7 @@
 import '../widgets/markaz_components.dart';
 import '../theme/markaz_theme.dart';
 import 'dart:math' as math;
+import 'package:adhan/adhan.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -18,7 +19,10 @@ const _kTextPri = MarkazColors.ink;
 const _kTextSec = MarkazColors.muted;
 
 class KiblatScreen extends StatefulWidget {
-  const KiblatScreen({super.key});
+  const KiblatScreen({super.key, this.sensorSupportChecker});
+
+  /// Opsional untuk pengujian: cek dukungan sensor kompas perangkat.
+  final Future<bool?> Function()? sensorSupportChecker;
 
   @override
   State<KiblatScreen> createState() => _KiblatScreenState();
@@ -27,6 +31,8 @@ class KiblatScreen extends StatefulWidget {
 class _KiblatScreenState extends State<KiblatScreen>
     with TickerProviderStateMixin {
   // ── State ───────────────────────────────────────────────
+  bool _checkingSensor = true;
+  bool _compassSupported = true;
   bool _locationPermissionGranted = false;
   String _lokasiName = 'Memuat lokasi...';
   double _qiblahOffset = 0.0; // Arah kiblat dari utara statis (offset)
@@ -55,6 +61,23 @@ class _KiblatScreenState extends State<KiblatScreen>
 
   // ── Init / Permission ────────────────────────────────────
   Future<void> _init() async {
+    if (mounted) {
+      setState(() {
+        _checkingSensor = true;
+        _lokasiName = 'Memuat lokasi...';
+      });
+    }
+    bool supported = true;
+    try {
+      final check = widget.sensorSupportChecker ??
+          FlutterQiblah.androidDeviceSensorSupport;
+      supported = (await check()) ?? false;
+    } catch (_) {
+      supported = false;
+    }
+    if (!mounted) return;
+    setState(() => _compassSupported = supported);
+
     bool svc = await Geolocator.isLocationServiceEnabled();
     if (!svc) {
       _setError('GPS tidak aktif');
@@ -69,20 +92,41 @@ class _KiblatScreenState extends State<KiblatScreen>
       _setError('Izin GPS ditolak');
       return;
     }
-    setState(() => _locationPermissionGranted = true);
+    if (!mounted) return;
+    setState(() {
+      _locationPermissionGranted = true;
+      _checkingSensor = false;
+    });
 
     try {
       final pos = await Geolocator.getCurrentPosition();
+      if (mounted) {
+        setState(() {
+          _qiblahOffset =
+              Qibla(Coordinates(pos.latitude, pos.longitude)).direction;
+        });
+      }
       _reverseGeocode(pos.latitude, pos.longitude);
     } catch (_) {
-      if (mounted) setState(() => _lokasiName = 'Lokasi Terdeteksi');
+      if (mounted) {
+        setState(() {
+          _lokasiName = 'Lokasi Terdeteksi';
+          if (_qiblahOffset == 0.0) {
+            _qiblahOffset = Qibla(Coordinates(-7.7613, 112.1818)).direction;
+          }
+        });
+      }
     }
   }
 
-  void _setError(String msg) => setState(() {
-        _lokasiName = msg;
-        _locationPermissionGranted = false;
-      });
+  void _setError(String msg) {
+    if (!mounted) return;
+    setState(() {
+      _checkingSensor = false;
+      _lokasiName = msg;
+      _locationPermissionGranted = false;
+    });
+  }
 
   Future<void> _reverseGeocode(double lat, double lng) async {
     try {
@@ -132,9 +176,13 @@ class _KiblatScreenState extends State<KiblatScreen>
       child: Scaffold(
         backgroundColor: _kBg,
         appBar: _buildAppBar(),
-        body: _locationPermissionGranted
-            ? _buildQiblahStream()
-            : _buildPermissionError(),
+        body: _checkingSensor
+            ? const Center(child: CircularProgressIndicator())
+            : !_locationPermissionGranted
+                ? _buildPermissionError()
+                : _compassSupported
+                    ? _buildQiblahStream()
+                    : _buildBody(sensorAvailable: false),
       ),
     );
   }
@@ -168,6 +216,9 @@ class _KiblatScreenState extends State<KiblatScreen>
     return StreamBuilder<QiblahDirection>(
       stream: FlutterQiblah.qiblahStream,
       builder: (ctx, snap) {
+        if (snap.hasError) {
+          return _buildBody(sensorAvailable: false);
+        }
         if (snap.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -179,12 +230,12 @@ class _KiblatScreenState extends State<KiblatScreen>
           _animateCompass(headingRad);
         }
 
-        return _buildBody();
+        return _buildBody(sensorAvailable: true);
       },
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody({bool sensorAvailable = true}) {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       children: [
@@ -230,19 +281,28 @@ class _KiblatScreenState extends State<KiblatScreen>
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: _kGold.withValues(alpha: 0.4)),
             ),
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: const Row(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.explore, color: MarkazColors.ink, size: 20),
-                SizedBox(width: 10),
+                Icon(
+                  sensorAvailable ? Icons.explore : Icons.info_outline,
+                  color: MarkazColors.ink,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
                 Flexible(
                     child: Text(
-                  'Sensor kompas aktif',
+                  sensorAvailable
+                      ? 'Sensor kompas aktif'
+                      : 'Perangkat tidak memiliki sensor kompas. Hadapkan atas ponsel ke Utara sesuai sudut derajat di atas.',
+                  textAlign:
+                      sensorAvailable ? TextAlign.center : TextAlign.start,
                   style: TextStyle(
                       color: MarkazColors.ink,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14),
+                      fontWeight:
+                          sensorAvailable ? FontWeight.bold : FontWeight.w500,
+                      fontSize: sensorAvailable ? 14 : 13),
                 )),
               ],
             ),

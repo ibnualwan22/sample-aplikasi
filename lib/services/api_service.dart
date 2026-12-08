@@ -108,6 +108,7 @@ class ApiService {
                       'arab': a['teksArab'],
                       'transliteration': a['teksLatin'] ?? '',
                       'translation': a['teksIndonesia'],
+                      'audio': a['audio'],
                     })
                 .toList(),
           };

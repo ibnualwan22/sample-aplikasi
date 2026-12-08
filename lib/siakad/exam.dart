@@ -38,13 +38,15 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
   String id(Json q) => val(q[widget.tauzi ? 'id' : 'soalId']);
   String get session => val(widget.data[widget.tauzi ? 'attemptId' : 'sesiId']);
   Json get answers => journal.answers;
-  int index = 0, remaining = 0, failures = 0;
+  int index = 0, remaining = 0, failures = 0, violations = 0;
+  static const int maxViolations = 2;
   bool ready = false,
       sending = false,
       locked = false,
       initializing = true,
       checking = false,
-      leaving = false;
+      leaving = false,
+      _violationCountedForPause = false;
   int localWrites = 0;
   bool get localSaving => localWrites > 0;
   bool get editable =>
@@ -52,7 +54,7 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
       !journal.sealed &&
       journal.persistenceError == null &&
       (widget.tauzi || locked);
-  String? problem;
+  String? problem, warningBanner;
   DateTime? deadline, hidden, retryAt;
   Timer? tick, debounce, absence;
   @override
@@ -129,7 +131,16 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
       initializing = false;
       refresh();
       ExamGuard.channel.setMethodCallHandler((call) async {
-        if (call.method == 'interrupted') await finish('LOCK_LOST');
+        if (call.method == 'interrupted') {
+          await finish('LOCK_LOST');
+        } else if (call.method == 'violation') {
+          final args = obj(call.arguments);
+          final msg = args['message'] is String &&
+                  (args['message'] as String).trim().isNotEmpty
+              ? args['message'] as String
+              : 'Aktivitas keluar layar ujian terdeteksi.';
+          await _recordViolation(msg);
+        }
       });
       tick = Timer.periodic(const Duration(seconds: 1), (_) => pulse());
       pulse();
@@ -190,6 +201,20 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _recordViolation(String detail, {bool fromPause = false}) async {
+    if (!ready || widget.tauzi || journal.sealed) return;
+    if (fromPause && _violationCountedForPause) return;
+    if (!fromPause) _violationCountedForPause = true;
+    violations++;
+    if (violations > maxViolations) {
+      await finish('LOCK_LOST');
+      return;
+    }
+    warningBanner =
+        'Peringatan pengawasan ($violations/$maxViolations): $detail Pelanggaran berikutnya otomatis mengumpulkan ujian.';
+    refresh();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!ready || widget.tauzi || journal.sealed) return;
@@ -202,11 +227,19 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
       absence?.cancel();
       absence = null;
       if (hidden != null &&
-          DateTime.now().difference(hidden!) >= const Duration(seconds: 5))
+          DateTime.now().difference(hidden!) >= const Duration(seconds: 5)) {
         finish('TAB_CLOSE');
-      else
+      } else {
+        if (hidden != null) {
+          _recordViolation(
+            'Terdeteksi keluar sementara dari layar ujian.',
+            fromPause: true,
+          );
+        }
         syncTime();
+      }
       hidden = null;
+      _violationCountedForPause = false;
     }
   }
 
@@ -261,7 +294,8 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
         await journal.acknowledge(rev, finalized: journal.sealed);
       } else {
         final response = await widget.api.call('/api/santri/ujian/mobile-sync',
-            method: 'POST', body: {'sesiId': session, ...snapshot});
+            method: 'POST',
+            body: {'sesiId': session, ...snapshot, 'violations': violations});
         if (response['success'] != true || response['revision'] != rev)
           throw const PortalError(
               'Server belum mengonfirmasi revisi jawaban ini. Draf tetap disimpan.');
@@ -372,6 +406,128 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
               : journal.pending
                   ? 'Tersimpan di perangkat · menunggu sinkronisasi'
                   : 'Tersimpan di server';
+
+  bool _isDoubtful(Json q) => widget.tauzi
+      ? obj(answers[id(q)])['ragu'] == true
+      : obj(answers[id(q)])['rpiId'] != null;
+
+  bool _isAnswered(Json q) {
+    final a = obj(answers[id(q)]);
+    if (widget.tauzi) return a['jawabanId'] != null;
+    if (a['opsiId'] != null) return true;
+    final t = a['jawabanTeks']?.toString().trim() ?? '';
+    if (t.isNotEmpty) return true;
+    final d = a['jawabanData'];
+    return d is Map && d.isNotEmpty;
+  }
+
+  void _openQuestionNavigator() {
+    final answeredCount = qs.where(_isAnswered).length;
+    final doubtfulCount = qs.where(_isDoubtful).length;
+    final unansweredCount = qs.length - answeredCount;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Navigasi soal (${qs.length} soal)',
+                  style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  _legendDot('Terjawab ($answeredCount)', MarkazColors.success),
+                  _legendDot('Ragu ($doubtfulCount)', MarkazColors.warning),
+                  _legendDot('Belum ($unansweredCount)', MarkazColors.muted),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var i = 0; i < qs.length; i++)
+                    Builder(builder: (_) {
+                      final q = qs[i];
+                      final current = i == index;
+                      final ragu = _isDoubtful(q);
+                      final done = _isAnswered(q);
+                      final Color bg = ragu
+                          ? MarkazColors.warning.withValues(alpha: .16)
+                          : done
+                              ? MarkazColors.success.withValues(alpha: .16)
+                              : MarkazColors.ivory;
+                      final Color border = current
+                          ? MarkazColors.ink
+                          : ragu
+                              ? MarkazColors.warning
+                              : done
+                                  ? MarkazColors.success
+                                  : MarkazColors.line;
+                      final Color fg = ragu
+                          ? MarkazColors.warning
+                          : done
+                              ? MarkazColors.success
+                              : MarkazColors.ink;
+                      return SizedBox(
+                        width: 52,
+                        height: 46,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            backgroundColor: bg,
+                            foregroundColor: fg,
+                            side: BorderSide(
+                              color: border,
+                              width: current ? 2.2 : 1,
+                            ),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () {
+                            keyboard.close();
+                            setState(() => index = i);
+                            Navigator.pop(c);
+                          },
+                          child: Text(
+                            '${i + 1}',
+                            style: TextStyle(
+                              fontWeight:
+                                  current ? FontWeight.bold : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _legendDot(String label, Color color) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(label,
+              style: const TextStyle(fontSize: 12, color: MarkazColors.muted)),
+        ],
+      );
   @override
   Widget build(BuildContext context) {
     final q = qs.elementAtOrNull(index);
@@ -399,7 +555,7 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
                                   FontFeature.tabularFigures()
                                 ]))))
                 ]),
-            bottomNavigationBar: ready && !journal.sealed
+            bottomNavigationBar: ready && !journal.sealed && !widget.tauzi
                 ? ExamKeyboard(controller: keyboard)
                 : null,
             body: !ready
@@ -444,6 +600,43 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
                         : ListView(
                             padding: const EdgeInsets.all(16),
                             children: [
+                                if (!widget.tauzi && warningBanner != null) ...[
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: MarkazColors.danger
+                                          .withValues(alpha: .1),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: MarkazColors.danger
+                                            .withValues(alpha: .4),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Icon(
+                                          Icons.warning_amber_rounded,
+                                          color: MarkazColors.danger,
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            warningBanner!,
+                                            style: const TextStyle(
+                                              color: MarkazColors.danger,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                                 Wrap(
                                     spacing: 12,
                                     runSpacing: 8,
@@ -455,41 +648,13 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
                                           style: const TextStyle(
                                               fontWeight: FontWeight.w600)),
                                       TextButton.icon(
-                                          onPressed: () => showModalBottomSheet(
-                                              context: context,
-                                              isScrollControlled: true,
-                                              useSafeArea: true,
-                                              builder: (c) =>
-                                                  SingleChildScrollView(
-                                                      padding:
-                                                          const EdgeInsets.all(
-                                                              20),
-                                                      child: Wrap(
-                                                          spacing: 8,
-                                                          runSpacing: 8,
-                                                          children: [
-                                                            for (var i = 0;
-                                                                i < qs.length;
-                                                                i++)
-                                                              OutlinedButton(
-                                                                  onPressed:
-                                                                      () {
-                                                                    keyboard
-                                                                        .close();
-                                                                    setState(() =>
-                                                                        index =
-                                                                            i);
-                                                                    Navigator
-                                                                        .pop(c);
-                                                                  },
-                                                                  child: Text(
-                                                                      '${i + 1}'))
-                                                          ]))),
+                                          onPressed: _openQuestionNavigator,
                                           icon: const Icon(
                                               Icons.grid_view_outlined),
                                           label: const Text('Daftar soal'))
                                     ]),
-                                Text(saveLabel,
+                                Text(
+                                    'Terjawab ${qs.where(_isAnswered).length}/${qs.length} · $saveLabel',
                                     style: const TextStyle(
                                         fontSize: 12,
                                         color: MarkazColors.muted)),

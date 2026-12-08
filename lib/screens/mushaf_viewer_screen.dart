@@ -1,4 +1,5 @@
 import '../theme/markaz_theme.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -38,6 +39,17 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
     // indeks terbalik: indeks widget i = halaman mushaf (i + 1).
     _ctrl = PageController(initialPage: _currentPage - 1);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    unawaited(_recordMushafHistory(_currentPage));
+  }
+
+  Future<void> _recordMushafHistory(int page) async {
+    final first = _firstAyahOfPage(page);
+    await QuranReadingService.recordHistory(
+      surah: first?.surah,
+      ayah: first?.ayah,
+      page: page,
+      mode: QuranReadingService.modeMushaf,
+    );
   }
 
   @override
@@ -143,7 +155,7 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
     final surahName = surahNamesLatin[surahNum];
 
     return Scaffold(
-      backgroundColor: MarkazColors.ivory,
+      backgroundColor: Colors.white,
       body: GestureDetector(
         onTap: () => setState(() => _showOverlay = !_showOverlay),
         child: Stack(
@@ -159,6 +171,7 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
                 final page = i + 1;
                 setState(() => _currentPage = page);
                 _precache(page);
+                unawaited(_recordMushafHistory(page));
               },
               itemBuilder: (context, index) => _buildPage(index + 1),
             ),
@@ -189,11 +202,21 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
   Widget _buildPage(int pageNum) {
     final url = mushafPageUrl(pageNum);
     return Container(
-      color: MarkazColors.ivory,
-      child: CachedNetworkImage(
-        imageUrl: url,
-        cacheManager: QuranImageCacheManager.instance,
-        fit: BoxFit.contain,
+      color: Colors.white,
+      padding: EdgeInsets.fromLTRB(
+        10,
+        MediaQuery.of(context).padding.top + 8,
+        10,
+        MediaQuery.of(context).padding.bottom + 8,
+      ),
+      child: InteractiveViewer(
+        minScale: 1.0,
+        maxScale: 3.0,
+        child: Center(
+          child: CachedNetworkImage(
+            imageUrl: url,
+            cacheManager: QuranImageCacheManager.instance,
+            fit: BoxFit.contain,
         // Loading
         progressIndicatorBuilder: (context, url, progress) {
           final pct = progress.progress;
@@ -241,6 +264,8 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
                       borderRadius: BorderRadius.circular(8))),
             ),
           ]),
+        ),
+      ),
         ),
       ),
     );
