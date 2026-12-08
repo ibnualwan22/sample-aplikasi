@@ -2,8 +2,10 @@ import '../theme/markaz_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:qcf_quran_lite/qcf_quran_lite.dart';
 import '../data/quran_pages.dart';
 import '../services/quran_image_cache_manager.dart';
+import '../services/quran_reading_service.dart';
 
 const _kGold = MarkazColors.gold;
 const _kGoldLight = MarkazColors.ink;
@@ -285,6 +287,23 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
     );
   }
 
+  /// Ayat pertama halaman saat ini (dari getPageData paket lite).
+  /// null = halaman 605–608 (di luar teks Quran) atau data tidak
+  /// tersedia → penanda disimpan sebagai halaman saja.
+  ({int surah, int ayah})? _firstAyahOfPage(int page) {
+    if (page > 604) return null;
+    try {
+      final data = getPageData(page);
+      if (data.isEmpty) return null;
+      return (
+        surah: data.first['surah'] as int,
+        ayah: data.first['start'] as int
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Widget _buildBottomBar() {
     return Container(
       decoration: BoxDecoration(
@@ -321,6 +340,56 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
                         fontWeight: FontWeight.bold)),
               ]),
             ),
+          ),
+          // Penanda / bookmark halaman ini
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.bookmark_add_outlined,
+                color: _kGoldLight, size: 26),
+            tooltip: 'Penanda',
+            onSelected: (value) async {
+              final first = _firstAyahOfPage(_currentPage);
+              if (value == 'mark') {
+                await QuranReadingService.saveLastRead(
+                  surah: first?.surah,
+                  ayah: first?.ayah,
+                  page: _currentPage,
+                  mode: QuranReadingService.modeMushaf,
+                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Ditandai sebagai terakhir dibaca'),
+                    ),
+                  );
+                }
+              } else if (value == 'bookmark') {
+                final added = await QuranReadingService.addBookmark(
+                  surah: first?.surah,
+                  ayah: first?.ayah,
+                  page: _currentPage,
+                  mode: QuranReadingService.modeMushaf,
+                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(added
+                          ? 'Bookmark ditambahkan'
+                          : 'Halaman ini sudah di-bookmark'),
+                    ),
+                  );
+                }
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'mark',
+                child: Text('Tandai terakhir dibaca'),
+              ),
+              PopupMenuItem(
+                value: 'bookmark',
+                child: Text('Tambah bookmark halaman'),
+              ),
+            ],
           ),
           // Tombol prev (kanan = halaman sebelumnya, RTL: mundur ke kanan)
           _navBtn(

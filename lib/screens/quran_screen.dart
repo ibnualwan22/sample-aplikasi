@@ -2,15 +2,19 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:qcf_quran_lite/qcf_quran_lite.dart';
 import '../config/app_config.dart';
 import '../widgets/markaz_components.dart';
 import '../theme/markaz_theme.dart';
 import '../services/api_service.dart';
 import '../services/quran_cache_service.dart';
 import '../services/quran_image_cache_manager.dart';
+import '../services/quran_reading_service.dart';
 import '../data/quran_pages.dart';
-import 'surah_detail_screen.dart';
 import 'mushaf_viewer_screen.dart';
+import 'quran_ayah_reader_screen.dart';
+import 'quran_reader_screen.dart';
+import 'quran_tajwid_guide_screen.dart';
 
 /// Format ukuran byte ke satuan yang mudah dibaca (B / KB / MB).
 String _formatBytes(int bytes) {
@@ -31,11 +35,18 @@ class QuranScreen extends StatefulWidget {
   State<QuranScreen> createState() => _QuranScreenState();
 }
 
-class _QuranScreenState extends State<QuranScreen> {
+class _QuranScreenState extends State<QuranScreen>
+    with SingleTickerProviderStateMixin {
   List<dynamic> _surahs = [];
   bool _loading = true;
-  bool _byJuz = false;
   final _search = TextEditingController();
+  late final TabController _tabController;
+  int _tabIndex = 0;
+
+  /// Riwayat baca (penanda terakhir + bookmark).
+  Map<String, dynamic>? _lastRead;
+  List<Map<String, dynamic>> _bookmarks = [];
+  bool _historyLoading = true;
 
   /// Status unduh mushaf: true bila semua halaman sudah terunduh dengan
   /// cloud yang sama seperti saat ini.
@@ -45,8 +56,17 @@ class _QuranScreenState extends State<QuranScreen> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 3, vsync: this);
+    _tabController.addListener(() {
+      if (_tabController.indexIsChanging) return;
+      final idx = _tabController.index;
+      if (idx == _tabIndex) return;
+      setState(() => _tabIndex = idx);
+      if (idx == 2) _loadHistory();
+    });
     _fetch();
     _loadMushafStatus();
+    _loadHistory();
     _search.addListener(_changed);
   }
 
@@ -135,6 +155,7 @@ class _QuranScreenState extends State<QuranScreen> {
 
   @override
   void dispose() {
+    _tabController.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -149,6 +170,17 @@ class _QuranScreenState extends State<QuranScreen> {
     setState(() {
       _surahs = list ?? [];
       _loading = false;
+    });
+  }
+
+  Future<void> _loadHistory() async {
+    final last = await QuranReadingService.getLastRead();
+    final bookmarks = await QuranReadingService.getBookmarks();
+    if (!mounted) return;
+    setState(() {
+      _lastRead = last;
+      _bookmarks = bookmarks;
+      _historyLoading = false;
     });
   }
 
@@ -228,6 +260,230 @@ class _QuranScreenState extends State<QuranScreen> {
     if (mounted) _loadMushafStatus();
   }
 
+  // ── Pembuka mode baca ─────────────────────────────────────────────
+
+  /// Buka posisi tersimpan di modenya; setelah kembali, segarkan Riwayat.
+  Future<void> _openInMode({
+    required String mode,
+    required int page,
+    int? surah,
+    int? ayah,
+  }) async {
+    await QuranReadingService.updatePref('lastMode', mode);
+    if (!mounted) return;
+    final Widget target;
+    switch (mode) {
+      case QuranReadingService.modeAyah:
+        target = QuranAyahReaderScreen(
+          initialSurah: surah ?? getSurahForPage(page.clamp(1, 604)),
+          initialAyah: ayah,
+        );
+      case QuranReadingService.modeMushaf:
+        target = MushafViewerScreen(initialPage: page);
+      case QuranReadingService.modePage:
+      default:
+        target = QuranReaderScreen(
+          initialPage: page.clamp(1, 604),
+          initialSurah: surah,
+          initialAyah: ayah,
+        );
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => target),
+    );
+    _loadHistory();
+  }
+
+  /// Bottom sheet pilih mode — tampil SETIAP kali surah/juz diklik
+  /// (mode tidak diingat).
+  void _showModeSheet({
+    required int surah,
+    required int ayah,
+    required int page,
+    required String title,
+  }) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: _modeIcon(Icons.auto_stories),
+                title: const Text('Per Halaman'),
+                subtitle: const Text('Mushaf Madani dengan warna tajwid'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openInMode(
+                    mode: QuranReadingService.modePage,
+                    page: page,
+                    surah: surah,
+                    ayah: ayah,
+                  );
+                },
+              ),
+              ListTile(
+                leading: _modeIcon(Icons.list_alt),
+                title: const Text('Per Ayat + Terjemahan'),
+                subtitle: const Text(
+                    'Ayat demi ayat dengan terjemahan Indonesia'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openInMode(
+                    mode: QuranReadingService.modeAyah,
+                    page: page,
+                    surah: surah,
+                    ayah: ayah,
+                  );
+                },
+              ),
+              ListTile(
+                leading: _modeIcon(Icons.menu_book),
+                title: const Text('Mushaf Asli'),
+                subtitle: const Text('Gambar mushaf, 608 halaman'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openInMode(
+                    mode: QuranReadingService.modeMushaf,
+                    page: page,
+                    surah: surah,
+                    ayah: ayah,
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _modeIcon(IconData icon) {
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: MarkazColors.tint,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, size: 20, color: MarkazColors.ink),
+    );
+  }
+
+  // ── Bantuan data juz (dari paket qcf, pemetaan Madani 604) ────────
+
+  /// Ayat pertama halaman: {surah, start} dari getPageData.
+  ({int surah, int ayah}) _pageStart(int page) {
+    try {
+      final data = getPageData(page);
+      if (data.isNotEmpty) {
+        return (
+          surah: data.first['surah'] as int,
+          ayah: data.first['start'] as int
+        );
+      }
+    } catch (_) {}
+    final s = getSurahForPage(page);
+    return (surah: s, ayah: 1);
+  }
+
+  /// Ayat terakhir halaman: {surah, end} dari getPageData.
+  ({int surah, int ayah}) _pageEnd(int page) {
+    try {
+      final data = getPageData(page);
+      if (data.isNotEmpty) {
+        return (
+          surah: data.last['surah'] as int,
+          ayah: data.last['end'] as int
+        );
+      }
+    } catch (_) {}
+    final s = getSurahForPage(page);
+    return (surah: s, ayah: 1);
+  }
+
+  /// Kata pertama ayat (untuk baris juz, ala NU Online).
+  String _juzFirstWord(int surah, int ayah) {
+    try {
+      final text = getVerse(surah, ayah);
+      final words = text
+          .replaceAll('\n', ' ')
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((w) => w.isNotEmpty)
+          .toList();
+      return words.isEmpty ? '' : words.first;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  String _modeLabel(String mode) {
+    switch (mode) {
+      case QuranReadingService.modeAyah:
+        return 'Per Ayat';
+      case QuranReadingService.modeMushaf:
+        return 'Mushaf Asli';
+      case QuranReadingService.modePage:
+      default:
+        return 'Per Halaman';
+    }
+  }
+
+  String _formatTime(int millis) {
+    final d = DateTime.fromMillisecondsSinceEpoch(millis);
+    return '${d.day}/${d.month}/${d.year} '
+        '${d.hour}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// Judul penanda/bookmark: "QS. Al-Baqarah 2: Ayat 6" atau "Halaman N".
+  String _positionTitle(Map<String, dynamic> item) {
+    final surah = item['surah'] as int?;
+    final ayah = item['ayah'] as int?;
+    final page = item['page'] as int? ?? 1;
+    if (surah != null && ayah != null) {
+      return 'QS. ${surahNamesLatin[surah]} $surah: Ayat $ayah';
+    }
+    return 'Halaman $page';
+  }
+
+  Future<void> _openLastRead() async {
+    final last = _lastRead;
+    if (last == null) return;
+    await _openInMode(
+      mode: last['mode'] as String? ?? QuranReadingService.modePage,
+      page: last['page'] as int? ?? 1,
+      surah: last['surah'] as int?,
+      ayah: last['ayah'] as int?,
+    );
+  }
+
+  Future<void> _openBookmark(Map<String, dynamic> b) async {
+    await _openInMode(
+      mode: b['mode'] as String? ?? QuranReadingService.modePage,
+      page: b['page'] as int? ?? 1,
+      surah: b['surah'] as int?,
+      ayah: b['ayah'] as int?,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final surahs = _surahs
@@ -242,177 +498,354 @@ class _QuranScreenState extends State<QuranScreen> {
               '${juzNames[j]} ${surahNamesLatin[getSurahForPage(juzStartPage[j])]}')
           .contains(query);
     }).toList();
-    final count = _byJuz ? juz.length : surahs.length;
+    final count = _tabIndex == 1 ? juz.length : surahs.length;
     return Scaffold(
-      appBar: AppBar(title: const Text("Al-Qur’an")),
+      appBar: AppBar(
+        title: const Text("Al-Qur’an"),
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(text: 'Surah'),
+            Tab(text: 'Juz'),
+            Tab(text: 'Riwayat'),
+          ],
+        ),
+      ),
       body: SafeArea(
-          top: false,
-          child: CustomScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            slivers: [
-              SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  sliver: SliverToBoxAdapter(
-                      child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        top: false,
+        // NestedScrollView: kartu header + pencarian ikut bergulir bila
+        // tidak muat (mis. teks 200%), sementara TabBarView selalu
+        // mengisi sisa layar. Column kaku di sini meluap pada teks besar.
+        child: NestedScrollView(
+          headerSliverBuilder: (context, innerBoxIsScrolled) => [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                child: Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: MarkazColors.tint,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                              color: MarkazColors.tint,
-                              borderRadius: BorderRadius.circular(20)),
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(Icons.menu_book_rounded, size: 30),
-                                const SizedBox(height: 12),
-                                Text('Ruang untuk membaca',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .headlineSmall),
-                                const SizedBox(height: 8),
-                                const Text(
-                                    'Pilih surah untuk membaca ayat dan terjemahan, atau buka tampilan mushaf.'),
-                                const SizedBox(height: 16),
-                                Wrap(spacing: 8, runSpacing: 4, children: [
-                                  FilledButton.icon(
-                                      onPressed: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                              builder: (_) =>
-                                                  const MushafViewerScreen())),
-                                      icon: const Icon(
-                                          Icons.auto_stories_outlined,
-                                          size: 20),
-                                      label: const Text('Buka mushaf')),
-                                  TextButton.icon(
-                                      onPressed: _download,
-                                      icon: const Icon(Icons.download_outlined,
-                                          size: 20),
-                                      label: const Text('Unduh')),
-                                ]),
-                                if (_mushafDownloaded) ...[
-                                  const SizedBox(height: 12),
-                                  const Row(children: [
-                                    Icon(Icons.check_circle_outline, size: 16),
-                                    SizedBox(width: 6),
-                                    Expanded(
-                                        child: Text(
-                                            'Mushaf sudah diunduh — siap dibaca offline',
-                                            style: TextStyle(fontSize: 12))),
-                                  ]),
-                                ] else if (_mushafCachedPages > 0) ...[
-                                  const SizedBox(height: 12),
-                                  Row(children: [
-                                    const Icon(Icons.download_done_outlined,
-                                        size: 16),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                        child: Text(
-                                            '$_mushafCachedPages/$kTotalMushafPages halaman sudah tersimpan',
-                                            style:
-                                                const TextStyle(fontSize: 12))),
-                                  ]),
-                                ],
-                              ])),
-                      const SizedBox(height: 24),
-                      TextField(
-                          controller: _search,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                              labelText: _byJuz ? 'Cari juz' : 'Cari surah',
-                              hintText: _byJuz
-                                  ? 'Nomor juz atau surah awal'
-                                  : 'Nama atau nomor surah',
-                              prefixIcon: const Icon(Icons.search),
-                              suffixIcon: _search.text.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      tooltip: 'Hapus pencarian',
-                                      onPressed: _search.clear,
-                                      icon: const Icon(Icons.close)))),
+                      const Icon(Icons.menu_book_rounded, size: 30),
                       const SizedBox(height: 12),
-                      Wrap(spacing: 8, runSpacing: 8, children: [
-                        ChoiceChip(
-                            label: const Text('Per Surah'),
-                            selected: !_byJuz,
-                            onSelected: (_) => setState(() => _byJuz = false)),
-                        ChoiceChip(
-                            label: const Text('Per Juz'),
-                            selected: _byJuz,
-                            onSelected: (_) => setState(() => _byJuz = true)),
-                      ]),
-                      const SizedBox(height: 12),
-                      if (!_loading || _byJuz)
-                        Text(
-                            '$count ${_byJuz ? 'juz' : 'surah'}${_search.text.trim().isEmpty ? '' : ' ditemukan'}',
-                            style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                        'Ruang untuk membaca',
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Pilih surah atau juz, lalu pilih cara membaca: '
+                        'per halaman, per ayat dengan terjemahan, atau '
+                        'mushaf asli.',
+                      ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const MushafViewerScreen(),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.auto_stories_outlined,
+                              size: 20,
+                            ),
+                            label: const Text('Buka mushaf'),
+                          ),
+                          TextButton.icon(
+                            onPressed: _download,
+                            icon:
+                                const Icon(Icons.download_outlined, size: 20),
+                            label: const Text('Unduh'),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const QuranTajwidGuideScreen(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.school, size: 20),
+                            label: const Text('Panduan Tajwid'),
+                          ),
+                        ],
+                      ),
+                      if (_mushafDownloaded) ...[
+                        const SizedBox(height: 12),
+                        const Row(children: [
+                          Icon(Icons.check_circle_outline, size: 16),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Mushaf sudah diunduh — siap dibaca offline',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ]),
+                      ] else if (_mushafCachedPages > 0) ...[
+                        const SizedBox(height: 12),
+                        Row(children: [
+                          const Icon(Icons.download_done_outlined, size: 16),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '$_mushafCachedPages/$kTotalMushafPages halaman sudah tersimpan',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ]),
+                      ],
                     ],
-                  ))),
-              if (_loading && !_byJuz)
-                const SliverToBoxAdapter(
-                    child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Center(child: CircularProgressIndicator())))
-              else if (count == 0)
-                SliverToBoxAdapter(
-                    child: MarkazState(
-                        title: !_byJuz && _surahs.isEmpty
-                            ? 'Surah belum dapat dimuat'
-                            : 'Tidak ditemukan',
-                        message: !_byJuz && _surahs.isEmpty
-                            ? 'Periksa koneksi lalu coba lagi. Mushaf yang sudah diunduh tetap dapat dibuka.'
-                            : 'Coba nama atau nomor yang lain.',
-                        pose: !_byJuz && _surahs.isEmpty
-                            ? MascotPose.help
-                            : MascotPose.empty,
-                        actionLabel: !_byJuz && _surahs.isEmpty
-                            ? 'Coba lagi'
-                            : 'Hapus pencarian',
-                        onAction: !_byJuz && _surahs.isEmpty
-                            ? _fetch
-                            : _search.clear))
-              else
-                SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                    sliver: SliverList.builder(
-                        itemCount: count,
-                        itemBuilder: (context, i) {
-                          if (_byJuz) {
-                            final j = juz[i];
-                            final start = juzStartPage[j];
-                            final end = j < 30
-                                ? juzStartPage[j + 1] - 1
-                                : kTotalMushafPages;
-                            return _entry(
-                                number: j,
-                                title: 'Juz $j',
-                                subtitle: '${juzNames[j]} • Hal. $start–$end',
-                                detail:
-                                    'Mulai ${surahNamesLatin[getSurahForPage(start)]}',
-                                onTap: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                        builder: (_) => MushafViewerScreen(
-                                            initialPage: start))));
-                          }
-                          final s = surahs[i];
-                          return _entry(
-                              number: s['number'] as int,
-                              title: '${s['name_latin']}',
-                              subtitle:
-                                  '${s['revelation']} • ${s['number_of_ayahs']} ayat',
-                              arabic: '${s['name']}',
-                              onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (_) => SurahDetailScreen(
-                                          surahNumber: s['number'] as int,
-                                          surahName: '${s['name_latin']}',
-                                          surahList: _surahs))));
-                        })),
+                  ),
+                ),
+              ),
+            ),
+            if (_tabIndex < 2)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _search,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          labelText:
+                              _tabIndex == 1 ? 'Cari juz' : 'Cari surah',
+                          hintText: _tabIndex == 1
+                              ? 'Nomor juz atau surah awal'
+                              : 'Nama atau nomor surah',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _search.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Hapus pencarian',
+                                  onPressed: _search.clear,
+                                  icon: const Icon(Icons.close),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        '$count ${_tabIndex == 1 ? 'juz' : 'surah'}'
+                        '${_search.text.trim().isEmpty ? '' : ' ditemukan'}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+          body: TabBarView(
+            controller: _tabController,
+            children: [
+              _surahList(surahs),
+              _juzList(juz),
+              _historyTab(),
             ],
-          )),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _surahList(List<dynamic> surahs) {
+    if (_loading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+    if (surahs.isEmpty) {
+      return Center(
+        child: MarkazState(
+          title: _surahs.isEmpty
+              ? 'Surah belum dapat dimuat'
+              : 'Tidak ditemukan',
+          message: _surahs.isEmpty
+              ? 'Periksa koneksi lalu coba lagi. Mushaf yang sudah diunduh tetap dapat dibuka.'
+              : 'Coba nama atau nomor yang lain.',
+          pose: _surahs.isEmpty ? MascotPose.help : MascotPose.empty,
+          actionLabel: _surahs.isEmpty ? 'Coba lagi' : 'Hapus pencarian',
+          onAction: _surahs.isEmpty ? _fetch : _search.clear,
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      itemCount: surahs.length,
+      itemBuilder: (context, i) {
+        final s = surahs[i];
+        final number = s['number'] as int;
+        return _entry(
+          number: number,
+          title: '${s['name_latin']}',
+          subtitle: '${s['revelation']} • ${s['number_of_ayahs']} ayat',
+          arabic: '${s['name']}',
+          onTap: () => _showModeSheet(
+            surah: number,
+            ayah: 1,
+            page: getSurahStartPage(number),
+            title: 'QS. ${s['name_latin']}',
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _juzList(List<int> juz) {
+    if (juz.isEmpty) {
+      return Center(
+        child: MarkazState(
+          title: 'Tidak ditemukan',
+          message: 'Coba nomor juz yang lain.',
+          pose: MascotPose.empty,
+          actionLabel: 'Hapus pencarian',
+          onAction: _search.clear,
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      itemCount: juz.length,
+      itemBuilder: (context, i) {
+        final j = juz[i];
+        final start = juzStartPage[j];
+        final endPage = j < 30 ? juzStartPage[j + 1] - 1 : 604;
+        final first = _pageStart(start);
+        final last = _pageEnd(endPage);
+        final firstWord = _juzFirstWord(first.surah, first.ayah);
+        return _entry(
+          number: j,
+          title: 'Juz $j',
+          subtitle:
+              '${surahNamesLatin[first.surah]} ${first.ayah} – '
+              '${surahNamesLatin[last.surah]} ${last.ayah}',
+          arabic: firstWord.isEmpty ? null : firstWord,
+          detail: 'Halaman $start–$endPage',
+          onTap: () => _showModeSheet(
+            surah: first.surah,
+            ayah: first.ayah,
+            page: start,
+            title: 'Juz $j',
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _historyTab() {
+    if (_historyLoading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+    final last = _lastRead;
+    final bookmarks = _bookmarks;
+    if (last == null && bookmarks.isEmpty) {
+      return const Center(
+        child: MarkazState(
+          title: 'Belum ada penanda',
+          message:
+              'Tandai ayat atau halaman lewat menu saat membaca (tekan lama '
+              'ayat, atau tombol penanda di mushaf).',
+          pose: MascotPose.empty,
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+      children: [
+        if (last != null) ...[
+          const Text(
+            'Terakhir dibaca',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _positionTitle(last),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${_modeLabel(last['mode'] as String? ?? 'page')} • '
+                    '${_formatTime(last['updatedAt'] as int? ?? 0)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: MarkazColors.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _openLastRead,
+                      icon: const Icon(Icons.play_arrow, size: 20),
+                      label: const Text('Lanjutkan'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+        if (bookmarks.isNotEmpty) ...[
+          const Text(
+            'Bookmark',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          ...bookmarks.map(
+            (b) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                title: Text(_positionTitle(b)),
+                subtitle: Text(
+                  '${_modeLabel(b['mode'] as String? ?? 'page')} • '
+                  '${_formatTime(b['createdAt'] as int? ?? 0)}',
+                ),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  tooltip: 'Hapus bookmark',
+                  onPressed: () async {
+                    await QuranReadingService.removeBookmark(
+                      b['id'] as String,
+                    );
+                    _loadHistory();
+                  },
+                ),
+                onTap: () => _openBookmark(b),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 

@@ -973,6 +973,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  qcf_quran_lite:
+    dependency: "direct main"
+    description:
+      name: qcf_quran_lite
+      sha256: f68bcf972508d2aab880163d67b18f9603876a51cce3604d711809db7afe7983
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.0.6"
   qr:
     dependency: transitive
     description:
@@ -1053,6 +1061,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  scrollable_positioned_list:
+    dependency: "direct main"
+    description:
+      name: scrollable_positioned_list
+      sha256: "1b54d5f1329a1e263269abc9e2543d90806131aa14fe7c6062a8054d57249287"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.8"
   shared_preferences:
     dependency: "direct main"
     description:
