@@ -3,10 +3,16 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("kotlin-android")
-    // Firebase Cloud Messaging — membaca android/app/google-services.json.
-    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Firebase Cloud Messaging — aktif otomatis jika google-services.json tersedia.
+if (file("google-services.json").exists() ||
+    file("src/debug/google-services.json").exists() ||
+    file("src/release/google-services.json").exists()
+) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 val releaseProperties = Properties().apply {

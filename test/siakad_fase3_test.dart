@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +93,15 @@ void main() {
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('markaz/exam'),
+      (call) async => call.method == 'begin'
+          ? 'monitored'
+          : call.method == 'active'
+              ? true
+              : null,
+    );
   });
 
   testWidgets('Daftar Ulang filters by lembaga and sorts programs alphabetically',
@@ -161,13 +171,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ExamKeyboard), findsNothing);
+    expect(find.text('Ujian Berbasis Komputer'), findsOneWidget);
+    expect(find.text('SOAL NOMOR 1 / 2'), findsOneWidget);
     expect(find.text('Terjawab 0/2 · Tersimpan di server'), findsOneWidget);
-    await tester.tap(find.text('Daftar soal'));
+    await tester.tap(find.text('Daftar'));
     await tester.pumpAndSettle();
-    expect(find.text('Navigasi soal (2 soal)'), findsOneWidget);
+    expect(find.text('Navigasi Soal'), findsOneWidget);
     await tester.tap(find.text('2'));
     await tester.pumpAndSettle();
-    expect(find.text('Soal 2 dari 2'), findsOneWidget);
+    expect(find.text('SOAL NOMOR 2 / 2'), findsOneWidget);
   });
 
   testWidgets('Tauzi hasil shows answer key and user answer', (tester) async {

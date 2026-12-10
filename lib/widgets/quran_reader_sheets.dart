@@ -648,37 +648,35 @@ Future<void> showQuranReaderSettings(
                         onShowTransliterationChanged(v);
                       },
                     ),
-                  ],
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Ukuran huruf Arab'),
-                        Text(
-                          fontSize.toInt().toString(),
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Ukuran huruf Arab'),
+                          Text(
+                            fontSize.toInt().toString(),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Wrap(
-                      spacing: 8,
-                      children: [22.0, 26.0, 30.0, 34.0].map((size) {
-                        return ChoiceChip(
-                          label: Text(size.toInt().toString()),
-                          selected: fontSize == size,
-                          onSelected: (_) {
-                            setSheetState(() => fontSize = size);
-                            onFontSizeChanged(size);
-                          },
-                        );
-                      }).toList(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [22.0, 26.0, 30.0, 34.0].map((size) {
+                          return ChoiceChip(
+                            label: Text(size.toInt().toString()),
+                            selected: fontSize == size,
+                            onSelected: (_) {
+                              setSheetState(() => fontSize = size);
+                              onFontSizeChanged(size);
+                            },
+                          );
+                        }).toList(),
+                      ),
                     ),
-                  ),
-                  if (!isPageMode) ...[
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
                       child: Row(

@@ -56,8 +56,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen>
-    with WidgetsBindingObserver {
+class _HomeScreenState extends State<HomeScreen> {
   String _currentDate = '';
   String _lokasiKota = 'Mencari lokasi...';
   String _nextPrayerName = 'MEMUAT...';
@@ -77,11 +76,6 @@ class _HomeScreenState extends State<HomeScreen>
   int _artikelPage = 0;
   PageController? _artikelCtrl;
   Timer? _artikelTimer;
-
-  // Butir 4: pengumuman terbaru di Beranda (maks. 3 item).
-  List<dynamic> _pengumumanTerbaru = [];
-  // Nilai terakhir angka belum-dibaca; naik = pengumuman baru masuk.
-  int _lastUnreadCount = 0;
 
   final _shorebirdUpdater = ShorebirdUpdater();
 
@@ -112,25 +106,6 @@ class _HomeScreenState extends State<HomeScreen>
     _checkForUpdates();
     _loadSantri();
     _loadArtikelCarousel();
-    _loadPengumumanTerbaru();
-    // Pengumuman baru yang masuk saat aplikasi dibuka: muat ulang daftar
-    // begitu angka belum-dibaca naik (pesan foreground memanggil
-    // refreshUnread), dan saat aplikasi kembali dari latar.
-    _lastUnreadCount = SantriPush.unreadCount.value;
-    SantriPush.unreadCount.addListener(_onUnreadChanged);
-    WidgetsBinding.instance.addObserver(this);
-
-  }
-
-  void _onUnreadChanged() {
-    final n = SantriPush.unreadCount.value;
-    if (n > _lastUnreadCount) _loadPengumumanTerbaru();
-    _lastUnreadCount = n;
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadPengumumanTerbaru();
   }
 
   Future<void> _checkForUpdates() async {
@@ -258,8 +233,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
-    SantriPush.unreadCount.removeListener(_onUnreadChanged);
-    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _artikelTimer?.cancel();
     _artikelCtrl?.dispose();
@@ -280,13 +253,8 @@ class _HomeScreenState extends State<HomeScreen>
     super.didUpdateWidget(old);
     if (widget.santriLoggedIn && !old.santriLoggedIn) {
       _loadSantri();
-      _loadPengumumanTerbaru();
     } else if (!widget.santriLoggedIn && old.santriLoggedIn) {
-      setState(() {
-        _santriMe = null;
-        _pengumumanTerbaru = [];
-      });
-      _loadPengumumanTerbaru();
+      setState(() => _santriMe = null);
     }
   }
 
@@ -482,10 +450,18 @@ class _HomeScreenState extends State<HomeScreen>
               Expanded(
                   child: Text('Markaz Arabiyah Tech',
                       style: Theme.of(context).textTheme.headlineSmall)),
-              IconButton(
+              ValueListenableBuilder<int>(
+                valueListenable: SantriPush.unreadCount,
+                builder: (_, unread, __) => IconButton(
                   tooltip: 'Notifikasi',
-                  icon: const Icon(Icons.notifications_none_rounded),
-                  onPressed: _openPengumuman),
+                  icon: Badge(
+                    isLabelVisible: unread > 0,
+                    label: Text(unread > 99 ? '99+' : '$unread'),
+                    child: const Icon(Icons.notifications_none_rounded),
+                  ),
+                  onPressed: _openPengumuman,
+                ),
+              ),
             ]),
             const SizedBox(height: 16),
             RepaintBoundary(child: WelcomePanel(name: _santriNama)),
@@ -506,7 +482,6 @@ class _HomeScreenState extends State<HomeScreen>
             const SizedBox(height: 8),
             _buildGridMenu(context),
             const SizedBox(height: 24),
-            _buildPengumumanTerbaru(context),
             _buildSectionTitle('Artikel', context),
             const SizedBox(height: 12),
             _buildArticleCarousel(context),
@@ -739,76 +714,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   // ══════════════════════════════════════════════════════════
-  // BUTIR 4 — PENGUMUMAN TERBARU DI BERANDA + LONCENG
+  // PENGUMUMAN (via ikon lonceng di header Beranda)
   // ══════════════════════════════════════════════════════════
-  /// Muat 3 pengumuman terbaru: login → lembaga + global
-  /// (/api/santri/pengumuman); tamu → global saja
-  /// (/api/pengumuman/publik, endpoint publik baru di Siakad).
-  Future<void> _loadPengumumanTerbaru() async {
-    try {
-      final api = _santriApi ??= SantriApi();
-      final loggedIn = await api.restore();
-      final d = obj(await api.call(
-          loggedIn ? '/api/santri/pengumuman' : '/api/pengumuman/publik'));
-      if (!mounted) return;
-      setState(() => _pengumumanTerbaru = rows(d['items']).take(3).toList());
-    } catch (_) {
-      // Gagal memuat: seksi pengumuman disembunyikan.
-    }
-  }
-
-  String _tanggalPengumuman(dynamic v) {
-    final dt = v is String ? DateTime.tryParse(v) : null;
-    if (dt == null) return '';
-    return DateFormat('d MMM yyyy', 'id_ID').format(dt);
-  }
-
-  Widget _buildPengumumanTerbaru(BuildContext ctx) {
-    if (_pengumumanTerbaru.isEmpty) return const SizedBox.shrink();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Expanded(
-            child: Text('Pengumuman Terbaru',
-                style: Theme.of(ctx).textTheme.titleLarge)),
-        TextButton(
-            onPressed: _openPengumuman, child: const Text('Lihat Semua')),
-      ]),
-      const SizedBox(height: 8),
-      for (final p in _pengumumanTerbaru)
-        Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            title: Text(val(p['judul']),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontWeight: p['sudahDibaca'] == true
-                        ? FontWeight.w500
-                        : FontWeight.w700)),
-            subtitle: Text(
-                '${val(p['pengirimLabel'])} · ${_tanggalPengumuman(p['dibuatAt'])}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-            trailing: p['sudahDibaca'] == true
-                ? null
-                : Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                        color: MarkazColors.gold,
-                        borderRadius: BorderRadius.circular(8)),
-                    child: const Text('Baru',
-                        style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: MarkazColors.ink))),
-            onTap: () => _openPengumumanItem(p),
-          ),
-        ),
-      const SizedBox(height: 24),
-    ]);
-  }
-
   /// Lonceng Beranda: login → inbox Pengumuman di portal; tamu → daftar
   /// pengumuman global (endpoint publik, tanpa login).
   void _openPengumuman() {
@@ -829,68 +736,6 @@ class _HomeScreenState extends State<HomeScreen>
           MaterialPageRoute(
               builder: (_) => const PublicPengumumanScreen()));
     }
-  }
-
-  /// Buka satu pengumuman dari seksi Beranda: tampilkan isi lengkap,
-  /// tandai dibaca bila login (sama seperti inbox portal).
-  Future<void> _openPengumumanItem(Json p) async {
-    final loggedIn = _santriMe != null || widget.santriLoggedIn;
-    final id = val(p['id']);
-    if (loggedIn && p['sudahDibaca'] != true && id.isNotEmpty) {
-      // Optimistis: ubah warna + turunkan badge LANGSUNG, jangan tunggu
-      // server — di koneksi lambat konfirmasi POST telat/gagal diam-diam
-      // sehingga warna baru berubah setelah refresh. Bila POST gagal,
-      // kembalikan tampilan belum dibaca.
-      if (mounted) {
-        setState(() => p['sudahDibaca'] = true);
-        SantriPush.unreadCount.value =
-            (SantriPush.unreadCount.value - 1).clamp(0, 1 << 30);
-      }
-      try {
-        final api = _santriApi ??= SantriApi();
-        await api.call(
-            '/api/santri/pengumuman/${Uri.encodeComponent(id)}/baca',
-            method: 'POST');
-      } catch (_) {
-        if (mounted) {
-          setState(() => p['sudahDibaca'] = false);
-          SantriPush.unreadCount.value =
-              SantriPush.unreadCount.value + 1;
-        }
-      }
-    }
-    if (!mounted) return;
-    final tautan = val(p['tautan']);
-    await showDialog<void>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(val(p['judul'])),
-        content: SingleChildScrollView(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-              Text(
-                  '${val(p['pengirimLabel'])} · ${_tanggalPengumuman(p['dibuatAt'])}',
-                  style: const TextStyle(
-                      color: MarkazColors.muted, fontSize: 13)),
-              const SizedBox(height: 12),
-              Text(val(p['isi'])),
-            ])),
-        actions: [
-          if (tautan.startsWith('https://'))
-            TextButton(
-                onPressed: () {
-                  Navigator.pop(c);
-                  launchUrl(Uri.parse(tautan),
-                      mode: LaunchMode.externalApplication);
-                },
-                child: const Text('Buka tautan')),
-          TextButton(
-              onPressed: () => Navigator.pop(c),
-              child: const Text('Tutup')),
-        ],
-      ),
-    );
   }
 
   Widget _buildGridMenu(BuildContext ctx) {

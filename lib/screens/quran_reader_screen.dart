@@ -209,18 +209,6 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     );
   }
 
-  void _openFontSize() {
-    showQuranFontSizeSheet(
-      context,
-      currentSize: _fontSize,
-      noteMushaf: true,
-      onSelected: (size) async {
-        setState(() => _fontSize = size);
-        await QuranReadingService.updatePref('ayahFontSize', size);
-      },
-    );
-  }
-
   void _openJump() {
     showQuranJumpSheet(
       context,
@@ -342,22 +330,23 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     final surah = _surahOfPage(_currentPage);
     final juz = getJuzForPage(_currentPage);
     final screenW = MediaQuery.sizeOf(context).width;
-    final scale = (_fontSize / 26.0).clamp(0.84, 1.38);
-    final baseH = _isFullscreen
+    // Mode Per Halaman memakai ukuran font tetap 26 dengan margin nyaman di keempat sisi.
+    const double fixedPageFontSize = 26.0;
+    final hPad = _isFullscreen
         ? (screenW * 0.08).clamp(26.0, 48.0)
         : (screenW * 0.072).clamp(24.0, 44.0);
-    final baseTop = _isFullscreen ? 22.0 : 20.0;
-    final baseBottom = _isFullscreen ? 14.0 : 12.0;
-    final hPad = scale <= 1.0
-        ? baseH + (1.0 - scale) * 90.0
-        : (baseH - (scale - 1.0) * 28.0).clamp(14.0, baseH);
-    final extraV = scale <= 1.0 ? (1.0 - scale) * 150.0 : 0.0;
-    final pagePadding = EdgeInsets.fromLTRB(
-      hPad,
-      baseTop + extraV,
-      hPad,
-      baseBottom + extraV,
-    );
+    final topPad = _isFullscreen ? 22.0 : 20.0;
+    final bottomPad = _isFullscreen ? 14.0 : 12.0;
+    final pagePadding = EdgeInsets.fromLTRB(hPad, topPad, hPad, bottomPad);
+    final baseStyle = _tajwidOn
+        ? QuranTextStyles.tajweedHafsStyle(
+            fontSize: fixedPageFontSize,
+            color: _dark ? Colors.white : MarkazColors.ink,
+          )
+        : QuranTextStyles.hafsStyle(
+            fontSize: fixedPageFontSize,
+            color: _dark ? Colors.white : MarkazColors.ink,
+          );
 
     return PopScope(
       canPop: !_isFullscreen,
@@ -374,7 +363,6 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                 isDark: _dark,
                 onBack: () => Navigator.of(context).pop(),
                 onPillTap: _openJump,
-                onFontSize: _openFontSize,
                 onInfo: () => showQuranSurahInfoSheet(context, surah: surah),
                 onFullscreen: _toggleFullscreen,
                 onToggleDark: _cyclePaperTheme,
@@ -387,47 +375,35 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
           bottom: true,
           child: Stack(
             children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final pageView = QuranPageView(
-                    pageController: _controller,
-                    isTajweed: _tajwidOn,
-                    isDarkMode: _dark,
-                    pageBackgroundColor: _paperColor,
-                    pagePadding: pagePadding,
-                    twoPagePadding:
-                        const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
-                    highlights: _highlights,
-                    bottomBarBuilder: (_, pageNum) => Padding(
-                      padding: const EdgeInsets.only(top: 10, bottom: 2),
-                      child: Text(
-                        '$pageNum',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: _dark ? Colors.white54 : MarkazColors.muted,
-                        ),
-                      ),
+              QuranPageView(
+                pageController: _controller,
+                isTajweed: _tajwidOn,
+                isDarkMode: _dark,
+                ayahStyle: baseStyle,
+                pageBackgroundColor: _paperColor,
+                pagePadding: pagePadding,
+                twoPagePadding:
+                    const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
+                highlights: _highlights,
+                bottomBarBuilder: (_, pageNum) => Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 2),
+                  child: Text(
+                    '$pageNum',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: _dark ? Colors.white54 : MarkazColors.muted,
                     ),
-                    onPageChanged: (page) {
-                      setState(() => _currentPage = page);
-                      unawaited(_recordPageHistory(page));
-                    },
-                    onWordTap: (surah, verse, _, __) =>
-                        _openAyahMenu(surah, verse),
-                    onAyahNumberTap: _openAyahMenu,
-                    onLongPress: _openAyahMenu,
-                  );
-                  if (scale > 1.0 && constraints.maxHeight.isFinite) {
-                    return SingleChildScrollView(
-                      child: SizedBox(
-                        height: constraints.maxHeight * scale,
-                        child: pageView,
-                      ),
-                    );
-                  }
-                  return pageView;
+                  ),
+                ),
+                onPageChanged: (page) {
+                  setState(() => _currentPage = page);
+                  unawaited(_recordPageHistory(page));
                 },
+                onWordTap: (surah, verse, _, __) =>
+                    _openAyahMenu(surah, verse),
+                onAyahNumberTap: _openAyahMenu,
+                onLongPress: _openAyahMenu,
               ),
               if (_isFullscreen)
                 Positioned(

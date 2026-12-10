@@ -154,6 +154,9 @@ class _Page extends State<FeaturePage> {
   void initState() {
     super.initState();
     profile = widget.me;
+    if (name == 'Tasmi’') {
+      ExamGuard.setKeepScreenOn(true);
+    }
     load();
     if (name == 'QR Saya' || name == 'Pemilihan')
       timer = Timer.periodic(const Duration(seconds: 6), (_) async {
@@ -175,6 +178,9 @@ class _Page extends State<FeaturePage> {
 
   @override
   void dispose() {
+    if (name == 'Tasmi’') {
+      ExamGuard.setKeepScreenOn(false);
+    }
     live?.close();
     timer?.cancel();
     map.dispose();

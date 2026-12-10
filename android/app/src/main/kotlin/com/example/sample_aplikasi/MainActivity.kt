@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
 
     private var examChannel: MethodChannel? = null
     private var examActive = false
+    private var examPinned = false
     private var pendingBeginReply: MethodChannel.Result? = null
     private var pinDialogObserved = false
     private var beginGeneration = 0
@@ -30,6 +31,14 @@ class MainActivity : FlutterActivity() {
             state == ActivityManager.LOCK_TASK_MODE_PINNED
     }
 
+    private fun setKeepScreenOnFlag(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else if (!examActive) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     private fun setExamFlags(enabled: Boolean) {
         val flags = WindowManager.LayoutParams.FLAG_SECURE or
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -40,19 +49,28 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun resolvePendingBegin(locked: Boolean, errorCode: String? = null, errorMessage: String? = null) {
+    private fun resolvePendingBegin(locked: Boolean, allowMonitoredFallback: Boolean = true, errorCode: String? = null, errorMessage: String? = null) {
         val reply = pendingBeginReply ?: return
         pendingBeginReply = null
         pinDialogObserved = false
         if (locked) {
             examActive = true
-            reply.success(true)
+            examPinned = true
+            reply.success("locked")
+        } else if (allowMonitoredFallback) {
+            // Opsi B (Hybrid): HP pribadi/OEM yang tidak mendukung atau melewati
+            // Screen Pinning tetap berjalan dengan FLAG_SECURE + pengawasan ketat.
+            examActive = true
+            examPinned = false
+            setExamFlags(true)
+            reply.success("monitored")
         } else {
             examActive = false
+            examPinned = false
             setExamFlags(false)
             reply.error(
                 errorCode ?: "lock_failed",
-                errorMessage ?: "Penguncian layar gagal diaktifkan. Pastikan Penyematan Layar (App Pinning) diaktifkan.",
+                errorMessage ?: "Penguncian layar gagal diaktifkan.",
                 null
             )
         }
@@ -70,7 +88,17 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "active" -> {
                         val multiWindow = Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode
-                        reply.success(isExamLocked() && !multiWindow)
+                        val ok = if (examPinned) {
+                            isExamLocked() && !multiWindow
+                        } else {
+                            examActive && !multiWindow
+                        }
+                        reply.success(ok)
+                    }
+                    "keepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        setKeepScreenOnFlag(enabled)
+                        reply.success(null)
                     }
                     "begin" -> {
                         if (Build.VERSION.SDK_INT < 23) {
@@ -90,7 +118,14 @@ class MainActivity : FlutterActivity() {
 
                         if (isExamLocked()) {
                             examActive = true
-                            reply.success(true)
+                            examPinned = true
+                            reply.success("locked")
+                            return@setMethodCallHandler
+                        }
+
+                        if (examActive) {
+                            // Sesi ujian sudah berjalan dalam mode monitored — jangan tampilkan dialog pin ulang.
+                            reply.success("monitored")
                             return@setMethodCallHandler
                         }
 
@@ -100,40 +135,42 @@ class MainActivity : FlutterActivity() {
                             window.decorView.post {
                                 if (isExamLocked()) {
                                     examActive = true
-                                    reply.success(true)
+                                    examPinned = true
+                                    reply.success("locked")
                                 } else {
+                                    examActive = false
+                                    examPinned = false
                                     setExamFlags(false)
                                     reply.error("lock_failed", "Penguncian perangkat gagal. Ujian belum dimulai.", null)
                                 }
                             }
                         } else {
-                            // HP Pribadi Santri (BYOD): gunakan Screen Pinning (LOCK_TASK_MODE_PINNED).
+                            // HP Pribadi Santri (BYOD — Opsi B Hybrid): coba Screen Pinning;
+                            // jika tidak didukung OEM/dilewati, lanjut dalam mode pengawasan ketat.
                             pendingBeginReply?.let {
-                                resolvePendingBegin(false, "cancelled", "Permintaan penguncian baru dimulai.")
+                                resolvePendingBegin(false, allowMonitoredFallback = false, errorCode = "cancelled", errorMessage = "Permintaan penguncian baru dimulai.")
                             }
                             pinDialogObserved = false
                             pendingBeginReply = reply
                             val gen = ++beginGeneration
 
-                            startLockTask()
+                            try {
+                                startLockTask()
+                            } catch (_: Exception) {
+                                resolvePendingBegin(false, allowMonitoredFallback = true)
+                                return@setMethodCallHandler
+                            }
 
                             window.decorView.postDelayed({
                                 if (gen == beginGeneration && pendingBeginReply != null && !pinDialogObserved) {
-                                    if (isExamLocked()) {
-                                        resolvePendingBegin(true)
-                                    } else {
-                                        resolvePendingBegin(
-                                            false,
-                                            "pin_required",
-                                            "Aktifkan Penyematan Layar (App/Screen Pinning) di Pengaturan HP dan tekan 'Sematkan' saat diminta agar ujian dapat dimulai."
-                                        )
-                                    }
+                                    resolvePendingBegin(isExamLocked(), allowMonitoredFallback = true)
                                 }
                             }, 900)
                         }
                     }
                     "end" -> {
                         examActive = false
+                        examPinned = false
                         pendingBeginReply = null
                         pinDialogObserved = false
                         beginGeneration++
@@ -197,8 +234,7 @@ class MainActivity : FlutterActivity() {
                     if (pendingBeginReply != null) {
                         resolvePendingBegin(
                             isExamLocked(),
-                            "pin_denied",
-                            "Penyematan aplikasi ditolak. Tekan 'Sematkan' untuk memulai ujian."
+                            allowMonitoredFallback = true
                         )
                     }
                 }, 150)
@@ -209,8 +245,9 @@ class MainActivity : FlutterActivity() {
         if (examActive && !hasFocus) {
             window.decorView.postDelayed({
                 if (!examActive) return@postDelayed
-                if (!isExamLocked()) {
+                if (examPinned && !isExamLocked()) {
                     examActive = false
+                    examPinned = false
                     examChannel?.invokeMethod("interrupted", "unpinned")
                 } else {
                     examChannel?.invokeMethod(

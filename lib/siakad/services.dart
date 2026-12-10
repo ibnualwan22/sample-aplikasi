@@ -1306,6 +1306,138 @@ extension _Services on _Page {
           ..sort((a, b) => val(a['nama_indo'])
               .toLowerCase()
               .compareTo(val(b['nama_indo']).toLowerCase()));
+        Future<void> showTauziHasil() async {
+          await get('/api/tauzi/auth/login', body: {'nis': user['id']});
+          final d = await get('/api/tauzi/hasil');
+          final breakdown = rows(d['breakdown']);
+          final benarCount =
+              breakdown.where((q) => q['isCorrect'] == true).length;
+          if (!mounted) return;
+          updateView(() => working = false);
+          await detailSheet('Hasil tes penempatan', [
+            statistics([
+              ('Nilai tahriri', d['nilaiTahriri']),
+              ('Benar', '$benarCount / ${breakdown.length}'),
+            ]),
+            section('Rincian & kunci jawaban'),
+            for (var i = 0; i < breakdown.length; i++)
+              Builder(builder: (_) {
+                final q = breakdown[i];
+                final opts = rows(q['jawabanList']);
+                final userAns = q['userAnswerId'];
+                final isRight = q['isCorrect'] == true;
+                final qiraah = obj(q['qiraah']);
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Soal ${i + 1}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold)),
+                            badge(isRight ? 'Benar' : 'Salah'),
+                          ],
+                        ),
+                        if (qiraah.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: MarkazColors.tint,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: MarkazColors.gold),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  val(qiraah['judul']).trim().isNotEmpty &&
+                                          val(qiraah['judul']) != '—'
+                                      ? val(qiraah['judul'])
+                                      : 'Teks Qiraah',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: MarkazColors.warning,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Html(data: val(qiraah['teks'])),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Html(data: val(q['pertanyaan'])),
+                        if (userAns == null)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 6),
+                            child: Text('Tidak dijawab',
+                                style: TextStyle(
+                                    color: MarkazColors.danger,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                        for (final o in opts)
+                          Builder(builder: (_) {
+                            final isUser = o['id'] == userAns;
+                            final isKey = o['isCorrect'] == true;
+                            final Color bg = isKey
+                                ? MarkazColors.success.withValues(alpha: .12)
+                                : isUser
+                                    ? MarkazColors.danger
+                                        .withValues(alpha: .10)
+                                    : MarkazColors.ivory;
+                            final Color bd = isKey
+                                ? MarkazColors.success
+                                : isUser
+                                    ? MarkazColors.danger
+                                    : MarkazColors.line;
+                            return Container(
+                              margin: const EdgeInsets.only(top: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: bg,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: bd),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Html(data: val(o['teks'])),
+                                  if (isKey || isUser)
+                                    Text(
+                                      isKey && isUser
+                                          ? 'Jawaban Anda · Benar'
+                                          : isKey
+                                              ? 'Kunci jawaban'
+                                              : 'Jawaban Anda',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isKey
+                                            ? MarkazColors.success
+                                            : MarkazColors.danger,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          }),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+          ]);
+        }
+
         return [
           panel('1. Program tujuan',
               [Text(val(obj(obj(data['riwayat'])['program'])['nama_indo']))],
@@ -1320,121 +1452,16 @@ extension _Services on _Page {
           section('2. Tes penempatan'),
           primary('Kerjakan tes penempatan', () async {
             await get('/api/tauzi/auth/login', body: {'nis': user['id']});
-            final d = await get('/api/tauzi/soal');
-            await exam(obj(d), true);
+            try {
+              final d = await get('/api/tauzi/soal');
+              await exam(obj(d), true);
+            } on PortalError catch (e) {
+              if (e.code != 403) rethrow;
+              await showTauziHasil();
+            }
           }),
           section('3. Hasil penempatan'),
-          action('Hasil tes penempatan', () async {
-            await get('/api/tauzi/auth/login', body: {'nis': user['id']});
-            final d = await get('/api/tauzi/hasil');
-            final peserta = obj(d['peserta']);
-            final breakdown = rows(d['breakdown']);
-            final benarCount =
-                breakdown.where((q) => q['isCorrect'] == true).length;
-            if (mounted) {
-              updateView(() => working = false);
-              await detailSheet('Hasil tes penempatan', [
-                if (peserta.isNotEmpty)
-                  panel(val(peserta['nama']), [
-                    Text(
-                        'NIS ${val(peserta['nis'])} · Program ${val(peserta['program'])}',
-                        style: const TextStyle(color: MarkazColors.muted)),
-                  ], tinted: true),
-                statistics([
-                  ('Nilai tahriri', d['nilaiTahriri']),
-                  ('Benar', '$benarCount / ${breakdown.length}'),
-                ]),
-                section('Rincian & kunci jawaban'),
-                for (var i = 0; i < breakdown.length; i++)
-                  Builder(builder: (_) {
-                    final q = breakdown[i];
-                    final opts = rows(q['jawabanList']);
-                    final userAns = q['userAnswerId'];
-                    final isRight = q['isCorrect'] == true;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text('Soal ${i + 1}',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold)),
-                                badge(isRight ? 'Benar' : 'Salah'),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Html(data: val(q['pertanyaan'])),
-                            if (userAns == null)
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 6),
-                                child: Text('Tidak dijawab',
-                                    style: TextStyle(
-                                        color: MarkazColors.danger,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600)),
-                              ),
-                            for (final o in opts)
-                              Builder(builder: (_) {
-                                final isUser = o['id'] == userAns;
-                                final isKey = o['isCorrect'] == true;
-                                final Color bg = isKey
-                                    ? MarkazColors.success
-                                        .withValues(alpha: .12)
-                                    : isUser
-                                        ? MarkazColors.danger
-                                            .withValues(alpha: .10)
-                                        : MarkazColors.ivory;
-                                final Color bd = isKey
-                                    ? MarkazColors.success
-                                    : isUser
-                                        ? MarkazColors.danger
-                                        : MarkazColors.line;
-                                return Container(
-                                  margin: const EdgeInsets.only(top: 6),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: bg,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: bd),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Html(data: val(o['teks'])),
-                                      if (isKey || isUser)
-                                        Text(
-                                          isKey && isUser
-                                              ? 'Jawaban Anda · Benar'
-                                              : isKey
-                                                  ? 'Kunci jawaban'
-                                                  : 'Jawaban Anda',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: isKey
-                                                ? MarkazColors.success
-                                                : MarkazColors.danger,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                );
-                              }),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-              ]);
-            }
-          })
+          action('Hasil tes penempatan', showTauziHasil)
         ];
       default:
         return [];
