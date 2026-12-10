@@ -22,11 +22,41 @@ const kEventColor =
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
 
+  /// Filter agenda untuk tanggal tertentu.
+  /// Jika tanggal selesai di server lebih awal dari tanggal mulai (kesalahan input),
+  /// agenda tetap ditampilkan pada tanggal mulainya agar tidak hilang.
+  static List<dynamic> eventsForDay(List<dynamic> agendas, DateTime day) {
+    final targetDate = DateTime(day.year, day.month, day.day);
+    return agendas.where((agenda) {
+      if (agenda is! Map) return false;
+      final startRaw = agenda['instanceDate'] ?? agenda['waktuMulai'];
+      if (startRaw is! String || startRaw.isEmpty) return false;
+      final startDt = DateTime.tryParse(startRaw)?.toLocal();
+      if (startDt == null) return false;
+
+      final endRaw = agenda['instanceWaktuSelesai'] ?? agenda['waktuSelesai'];
+      final parsedEnd = endRaw is String && endRaw.isNotEmpty
+          ? DateTime.tryParse(endRaw)?.toLocal()
+          : null;
+
+      final startDate = DateTime(startDt.year, startDt.month, startDt.day);
+      var endDate = parsedEnd == null
+          ? startDate
+          : DateTime(parsedEnd.year, parsedEnd.month, parsedEnd.day);
+      if (endDate.isBefore(startDate)) {
+        endDate = startDate;
+      }
+
+      return !targetDate.isBefore(startDate) && !targetDate.isAfter(endDate);
+    }).toList();
+  }
+
   @override
   State<CalendarScreen> createState() => _CalendarScreenState();
 }
 
-class _CalendarScreenState extends State<CalendarScreen> {
+class _CalendarScreenState extends State<CalendarScreen>
+    with WidgetsBindingObserver {
   CalendarFormat _calendarFormat = CalendarFormat.month;
   DateTime _focusedDay = DateTime.now();
   DateTime? _selectedDay;
@@ -39,8 +69,22 @@ class _CalendarScreenState extends State<CalendarScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedDay = _focusedDay;
     _fetchAgenda(_focusedDay.month, _focusedDay.year);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _fetchAgenda(_focusedDay.month, _focusedDay.year);
+    }
   }
 
   Future<void> _fetchAgenda(int month, int year) async {
@@ -65,24 +109,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }
   }
 
-  List<dynamic> _getEventsForDay(DateTime day) {
-    return _agendas.where((agenda) {
-      if (agenda['instanceDate'] == null) return false;
-
-      final startDt = DateTime.parse(agenda['instanceDate']).toLocal();
-      final endDtStr = agenda['instanceWaktuSelesai'] ?? agenda['instanceDate'];
-      final endDt = DateTime.parse(endDtStr).toLocal();
-
-      final startDate = DateTime(startDt.year, startDt.month, startDt.day);
-      final endDate = DateTime(endDt.year, endDt.month, endDt.day);
-      final targetDate = DateTime(day.year, day.month, day.day);
-
-      return (targetDate.isAtSameMomentAs(startDate) ||
-              targetDate.isAfter(startDate)) &&
-          (targetDate.isAtSameMomentAs(endDate) ||
-              targetDate.isBefore(endDate));
-    }).toList();
-  }
+  List<dynamic> _getEventsForDay(DateTime day) =>
+      CalendarScreen.eventsForDay(_agendas, day);
 
   void _onDaySelected(DateTime selectedDay, DateTime focusedDay) {
     if (!isSameDay(_selectedDay, selectedDay)) {
@@ -112,9 +140,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
         elevation: 0,
         centerTitle: true,
         iconTheme: const IconThemeData(color: MarkazColors.ink),
+        actions: [
+          IconButton(
+            tooltip: 'Muat ulang agenda',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _isLoading
+                ? null
+                : () => _fetchAgenda(_focusedDay.month, _focusedDay.year),
+          ),
+        ],
       ),
-      body: ListView(
-        children: [
+      body: RefreshIndicator(
+        onRefresh: () => _fetchAgenda(_focusedDay.month, _focusedDay.year),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
           Container(
             color: kBgCard,
             padding: const EdgeInsets.only(bottom: 8),
@@ -204,17 +244,35 @@ class _CalendarScreenState extends State<CalendarScreen> {
                             itemCount: selectedEvents.length,
                             itemBuilder: (context, index) {
                               final event = selectedEvents[index];
-                              final startTime = event['instanceDate'] != null
-                                  ? DateFormat('HH:mm').format(
-                                      DateTime.parse(event['instanceDate'])
-                                          .toLocal())
+                              final startRaw =
+                                  event['instanceDate'] ?? event['waktuMulai'];
+                              final startDt = startRaw is String
+                                  ? DateTime.tryParse(startRaw)?.toLocal()
+                                  : null;
+                              final endRaw = event['instanceWaktuSelesai'] ??
+                                  event['waktuSelesai'];
+                              final endDt = endRaw is String
+                                  ? DateTime.tryParse(endRaw)?.toLocal()
+                                  : null;
+                              final startTime = startDt != null
+                                  ? DateFormat('HH:mm').format(startDt)
                                   : '';
-                              final endTime = event['instanceWaktuSelesai'] !=
-                                      null
-                                  ? DateFormat('HH:mm').format(DateTime.parse(
-                                          event['instanceWaktuSelesai'])
-                                      .toLocal())
+                              final hasValidEnd = startDt != null &&
+                                  endDt != null &&
+                                  !endDt.isBefore(startDt);
+                              final endTime = hasValidEnd
+                                  ? DateFormat('HH:mm').format(endDt)
                                   : '';
+                              final timeText = startTime.isEmpty
+                                  ? 'Waktu belum diatur'
+                                  : endTime.isNotEmpty
+                                      ? '$startTime - $endTime WIB'
+                                      : '$startTime WIB';
+                              final rawDesc =
+                                  event['deskripsi']?.toString().trim() ?? '';
+                              final descText = rawDesc.isNotEmpty
+                                  ? rawDesc
+                                  : 'Tanpa deskripsi';
 
                               return Card(
                                 color: kBgCard2,
@@ -237,7 +295,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
                                         color: MarkazColors.ink),
                                   ),
                                   title: Text(
-                                    event['judul'] ?? 'Agenda',
+                                    event['judul']?.toString().trim() ??
+                                        'Agenda',
                                     style: const TextStyle(
                                         color: kTextPri,
                                         fontWeight: FontWeight.bold),
@@ -248,7 +307,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                                     children: [
                                       const SizedBox(height: 4),
                                       Text(
-                                        event['deskripsi'] ?? 'Tanpa deskripsi',
+                                        descText,
                                         style: const TextStyle(
                                             color: kTextSec, fontSize: 13),
                                       ),
@@ -259,7 +318,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                                               size: 14, color: kGoldLight),
                                           const SizedBox(width: 4),
                                           Text(
-                                            '$startTime - $endTime WIB',
+                                            timeText,
                                             style: const TextStyle(
                                                 color: kGoldLight,
                                                 fontSize: 12),
@@ -274,6 +333,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                           ),
           ),
         ],
+      ),
       ),
     );
   }

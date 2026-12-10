@@ -687,15 +687,24 @@ class _Page extends State<FeaturePage> {
                         : 'Mulai ujian', () async {
                   final kode = await ask('Kode akses ujian');
                   if (kode != null) {
-                    final capability = await get('ujian/mobile-sync');
-                    if (capability['protocol'] != 1)
-                      throw const PortalError(
-                          'Backend ujian mobile belum siap. Hubungi pengawas.');
+                    var supportsMobileSync = false;
+                    try {
+                      final capability = await get('ujian/mobile-sync');
+                      if (capability['protocol'] != 1) {
+                        throw const PortalError(
+                            'Backend ujian mobile belum siap. Hubungi pengawas.');
+                      }
+                      supportsMobileSync = true;
+                    } on PortalError catch (e) {
+                      if (e.code != 404) rethrow;
+                      supportsMobileSync = false;
+                    }
                     await ExamGuard.begin();
                     try {
-                      final d = await get('ujian/start',
-                          body: {'paketId': u['id'], 'kodeAkses': kode});
-                      await exam(obj(d), false);
+                      final d = obj(await get('ujian/start',
+                          body: {'paketId': u['id'], 'kodeAkses': kode}));
+                      d['mobileSync'] = supportsMobileSync;
+                      await exam(d, false);
                     } finally {
                       await ExamGuard.end();
                     }

@@ -145,8 +145,12 @@ class ApiService {
       if (queryParams.isNotEmpty) {
         url += '?${queryParams.join('&')}';
       }
-      final response = await http.get(Uri.parse(url));
-      return jsonDecode(response.body);
+      final response = await http
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
     } catch (e) {
       print('Error getAgenda: $e');
     }

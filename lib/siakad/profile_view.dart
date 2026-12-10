@@ -230,6 +230,58 @@ extension _ProfileView on _Page {
                     ]))));
   }
 
+  String? _lembagaKategori() {
+    if (history.isNotEmpty) {
+      final k = val(history.first['programKategori']);
+      if (k != '—' && k.isNotEmpty) return k;
+    }
+    final menu = obj(profile['menu']);
+    if (menu['isTurats'] == true) return 'TURATS';
+    if (menu['isHufadz'] == true) return 'HUFADZ';
+    return null;
+  }
+
+  Widget _masaPeriodeGroup(Map<String, dynamic> activeHistory) {
+    final kategori = _lembagaKategori();
+    final masa = obj(obj(data?['data'])['masaAktif']);
+    final num? sisaRaw = masa['sisaBulanBerjalan'] ?? masa['sisaKoutaBulan'];
+    final int? sisaBulan = sisaRaw?.round();
+    final sekarangNum = dufahNum(
+            adjustDufahName(val(obj(masa['dufahSekarangSistem'])['nama']))) ??
+        dufahNum(val(activeHistory['dufahNama']));
+    final berakhirNum =
+        dufahNum(adjustDufahName(val(masa['berakhirPadaDufahNama'])));
+    final periodeSekarang = sekarangNum == null
+        ? null
+        : lembagaPeriodeLabel(kategori, sekarangNum);
+    final periodeBerakhir = berakhirNum == null
+        ? null
+        : lembagaPeriodeLabel(kategori, berakhirNum);
+
+    return profileGroup(
+      'Masa periode',
+      Icons.event_repeat_outlined,
+      [
+        ('Lembaga', lembagaLabel(kategori)),
+        ('Periode berjalan', periodeSekarang ?? 'Belum tersedia'),
+        (
+          'Sisa masa aktif',
+          sisaBulan != null ? '$sisaBulan bulan tersisa' : 'Belum tersedia'
+        ),
+        if (periodeBerakhir != null)
+          ('Kira-kira sampai', periodeBerakhir),
+      ],
+      footer: sisaBulan != null
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: LinearProgressIndicator(
+                value: (sisaBulan / 12).clamp(0.0, 1.0),
+              ),
+            )
+          : null,
+    );
+  }
+
   List<Widget> profileContent() {
     final activeHistory =
         history.isNotEmpty ? history.first : const <String, dynamic>{};
@@ -245,6 +297,7 @@ extension _ProfileView on _Page {
         ('Kelas', activeHistory['kelasNama']),
         ('Periode aktif', adjustDufahName(val(activeHistory['dufahNama']))),
       ]),
+      _masaPeriodeGroup(activeHistory),
       profileGroup(
           'Masa belajar',
           Icons.school_outlined,

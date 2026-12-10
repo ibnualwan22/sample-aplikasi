@@ -75,7 +75,13 @@ class SantriApi {
     try {
       data = jsonDecode(utf8.decode(r.bodyBytes));
     } catch (_) {
-      throw const PortalError('Respons server tidak dapat dibaca.');
+      if (r.statusCode == 404) {
+        throw const PortalError('Layanan tidak ditemukan.', 404);
+      }
+      if (r.statusCode >= 500) {
+        throw PortalError('Server sedang mengalami gangguan.', r.statusCode);
+      }
+      throw PortalError('Respons server tidak dapat dibaca.', r.statusCode);
     }
     if (r.statusCode == 401 &&
         token != null &&

@@ -48,14 +48,41 @@ class _Recovery extends State<ExamRecovery> {
             write: (k, v) => widget.api.vault.write(key: k, value: v));
         await journal.restore({}, exam);
         final snapshot = journal.snapshot();
-        final response = await widget.api.call('/api/santri/ujian/mobile-sync',
-            method: 'POST', body: {'sesiId': exam['sesiId'], ...snapshot});
-        if (response['success'] == true &&
-            response['revision'] == snapshot['revision']) {
-          await journal.acknowledge(snapshot['revision'],
-              finalized: response['finalized'] == true,
-              review: response['needsReview'] == true);
+        if (exam['mobileSync'] != false) {
+          try {
+            final response = await widget.api.call(
+                '/api/santri/ujian/mobile-sync',
+                method: 'POST',
+                body: {'sesiId': exam['sesiId'], ...snapshot});
+            if (response['success'] == true &&
+                response['revision'] == snapshot['revision']) {
+              await journal.acknowledge(snapshot['revision'],
+                  finalized: response['finalized'] == true,
+                  review: response['needsReview'] == true);
+            }
+            continue;
+          } on PortalError catch (e) {
+            if (e.code != 404) rethrow;
+          }
         }
+        final answersMap = obj(snapshot['answers']);
+        for (final entry in answersMap.entries) {
+          final valMap = obj(entry.value);
+          final hasValue = valMap['opsiId'] != null ||
+              valMap['rpiId'] != null ||
+              (valMap['jawabanTeks']?.toString().trim().isNotEmpty ?? false) ||
+              (valMap['jawabanData'] is Map &&
+                  (valMap['jawabanData'] as Map).isNotEmpty);
+          if (!hasValue) continue;
+          await widget.api.call('/api/santri/ujian/jawab',
+              method: 'POST',
+              body: {'sesiId': exam['sesiId'], 'soalId': entry.key, ...valMap});
+        }
+        await widget.api.call('/api/santri/ujian/submit', method: 'POST', body: {
+          'sesiId': exam['sesiId'],
+          'reason': saved['reason'] ?? 'MANUAL',
+        });
+        await journal.acknowledge(snapshot['revision'], finalized: true);
       }
     } catch (_) {
       /* Durable draft remains; retry while this menu is open. */

@@ -256,6 +256,17 @@ class _QuranAyahReaderScreenState extends State<QuranAyahReaderScreen> {
     );
   }
 
+  void _openFontSize() {
+    showQuranFontSizeSheet(
+      context,
+      currentSize: _fontSize,
+      onSelected: (size) async {
+        setState(() => _fontSize = size);
+        await QuranReadingService.updatePref('ayahFontSize', size);
+      },
+    );
+  }
+
   void _openSettings() {
     showQuranReaderSettings(
       context,
@@ -373,6 +384,7 @@ class _QuranAyahReaderScreenState extends State<QuranAyahReaderScreen> {
         isDark: _dark,
         onBack: () => Navigator.of(context).pop(),
         onPillTap: _openJump,
+        onFontSize: _openFontSize,
         onInfo: () => showQuranSurahInfoSheet(context, surah: _surah),
         onToggleDark: _cyclePaperTheme,
         onSettings: _openSettings,

@@ -542,6 +542,7 @@ Future<void> showQuranReaderSettings(
   required String qariCode,
   required bool audioAutoNext,
   required bool audioRepeat,
+  bool isPageMode = false,
   required ValueChanged<bool> onTajwidChanged,
   required ValueChanged<String> onPaperThemeChanged,
   required ValueChanged<double> onFontSizeChanged,
@@ -626,30 +627,34 @@ Future<void> showQuranReaderSettings(
                       onTajwidChanged(v);
                     },
                   ),
-                  SwitchListTile(
-                    title: const Text('Terjemahan Indonesia'),
-                    subtitle: const Text('Tampilkan terjemahan pada mode Per Ayat'),
-                    value: translation,
-                    onChanged: (v) {
-                      setSheetState(() => translation = v);
-                      onShowTranslationChanged(v);
-                    },
-                  ),
-                  SwitchListTile(
-                    title: const Text('Transliterasi (Latin)'),
-                    subtitle: const Text('Tampilkan bacaan Latin pada mode Per Ayat'),
-                    value: transliteration,
-                    onChanged: (v) {
-                      setSheetState(() => transliteration = v);
-                      onShowTransliterationChanged(v);
-                    },
-                  ),
+                  if (!isPageMode) ...[
+                    SwitchListTile(
+                      title: const Text('Terjemahan Indonesia'),
+                      subtitle:
+                          const Text('Tampilkan terjemahan pada mode Per Ayat'),
+                      value: translation,
+                      onChanged: (v) {
+                        setSheetState(() => translation = v);
+                        onShowTranslationChanged(v);
+                      },
+                    ),
+                    SwitchListTile(
+                      title: const Text('Transliterasi (Latin)'),
+                      subtitle:
+                          const Text('Tampilkan bacaan Latin pada mode Per Ayat'),
+                      value: transliteration,
+                      onChanged: (v) {
+                        setSheetState(() => transliteration = v);
+                        onShowTransliterationChanged(v);
+                      },
+                    ),
+                  ],
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Ukuran huruf Arab (Per Ayat)'),
+                        const Text('Ukuran huruf Arab'),
                         Text(
                           fontSize.toInt().toString(),
                           style: const TextStyle(fontWeight: FontWeight.bold),
@@ -673,35 +678,37 @@ Future<void> showQuranReaderSettings(
                       }).toList(),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Ukuran huruf terjemahan'),
-                        Text(
-                          trSize.toInt().toString(),
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                  if (!isPageMode) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Ukuran huruf terjemahan'),
+                          Text(
+                            trSize.toInt().toString(),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Wrap(
-                      spacing: 8,
-                      children: [12.0, 14.0, 16.0, 18.0].map((size) {
-                        return ChoiceChip(
-                          label: Text(size.toInt().toString()),
-                          selected: trSize == size,
-                          onSelected: (_) {
-                            setSheetState(() => trSize = size);
-                            onTranslationFontSizeChanged(size);
-                          },
-                        );
-                      }).toList(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [12.0, 14.0, 16.0, 18.0].map((size) {
+                          return ChoiceChip(
+                            label: Text(size.toInt().toString()),
+                            selected: trSize == size,
+                            onSelected: (_) {
+                              setSheetState(() => trSize = size);
+                              onTranslationFontSizeChanged(size);
+                            },
+                          );
+                        }).toList(),
+                      ),
                     ),
-                  ),
+                  ],
                   const Divider(height: 24),
                   const Padding(
                     padding: EdgeInsets.fromLTRB(20, 0, 20, 6),
@@ -773,8 +780,7 @@ Future<void> showQuranReaderSettings(
   );
 }
 
-/// Sheet ukuran huruf Arab (22/26/30/34). Di mode Per Halaman tampilkan
-/// catatan bahwa ukuran mushaf mengikuti layout halaman.
+/// Sheet ukuran huruf Arab (22/26/30/34).
 Future<void> showQuranFontSizeSheet(
   BuildContext context, {
   required double currentSize,
@@ -806,8 +812,7 @@ Future<void> showQuranFontSizeSheet(
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Text(
-                  'Ukuran huruf mushaf mengikuti layout halaman — '
-                  'pengaturan ini berlaku untuk mode Per Ayat.',
+                  'Pilih ukuran huruf untuk kenyamanan membaca halaman mushaf.',
                   style: TextStyle(color: MarkazColors.muted),
                 ),
               ),

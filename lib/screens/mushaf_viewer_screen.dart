@@ -277,7 +277,7 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
         color: MarkazColors.surface,
       ),
       padding: EdgeInsets.fromLTRB(
-          16, MediaQuery.of(context).padding.top + 10, 16, 24),
+          16, MediaQuery.of(context).padding.top + 10, 16, 12),
       child: Row(children: [
         // Tombol kembali
         GestureDetector(
@@ -335,7 +335,7 @@ class _MushafViewerScreenState extends State<MushafViewerScreen> {
         color: MarkazColors.surface,
       ),
       padding: EdgeInsets.fromLTRB(
-          20, 24, 20, MediaQuery.of(context).padding.bottom + 14),
+          20, 12, 20, MediaQuery.of(context).padding.bottom + 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [

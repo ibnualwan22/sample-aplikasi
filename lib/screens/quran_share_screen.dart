@@ -150,6 +150,21 @@ class QuranShareScreen extends StatefulWidget {
     this.initialTemplates,
   });
 
+  /// Bersihkan teks ayat dari pemisah baris mushaf (`\n`, `\u00a0`) serta
+  /// nomor/ornamen akhir ayat agar mengalir rapi untuk desain tipografi.
+  static String cleanArabicForTypography(String raw) {
+    final singleLine = raw
+        .replaceAll(RegExp(r'[\r\n\t\u00a0]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return singleLine
+        .replaceFirst(
+          RegExp(r'[\s\u06DD\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]]+$'),
+          '',
+        )
+        .trim();
+  }
+
   final int surah;
   final int ayah;
   final String? arabicText;
@@ -189,7 +204,7 @@ class _QuranShareScreenState extends State<QuranShareScreen> {
       _ShareFieldKey.arab: _ShareFieldConfig(
         x: 50,
         y: 38 + dy,
-        maxWidth: 86,
+        maxWidth: 90,
         fontSize: 25,
       ),
       _ShareFieldKey.terjemah: _ShareFieldConfig(
@@ -210,9 +225,10 @@ class _QuranShareScreenState extends State<QuranShareScreen> {
   @override
   void initState() {
     super.initState();
-    _arabic = widget.arabicText?.trim().isNotEmpty == true
+    final rawArabic = widget.arabicText?.trim().isNotEmpty == true
         ? widget.arabicText!.trim()
         : _safeGetVerse(widget.surah, widget.ayah);
+    _arabic = QuranShareScreen.cleanArabicForTypography(rawArabic);
     _translation = widget.translationText?.trim() ?? '';
     _fields = _defaultFields('center');
 
@@ -329,9 +345,9 @@ class _QuranShareScreenState extends State<QuranShareScreen> {
         tpl.fontArab,
         TextStyle(
           fontSize: scaledSize,
-          height: 1.75,
+          height: 1.65,
           color: tpl.warnaTeks,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.normal,
         ),
         localFallback: 'Amiri',
       );

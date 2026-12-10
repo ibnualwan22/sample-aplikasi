@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qcf_quran_lite/qcf_quran_lite.dart';
 
 import '../data/quran_pages.dart';
@@ -49,6 +50,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
   bool _audioRepeat = false;
   List<HighlightVerse> _highlights = const [];
   final QuranAudioService _audio = QuranAudioService.instance;
+  bool _isFullscreen = false;
 
   bool get _dark => _paperTheme == QuranReadingService.paperDark;
 
@@ -77,6 +79,9 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
 
   @override
   void dispose() {
+    if (_isFullscreen) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     _audio.removeListener(_onAudioChanged);
     _controller.dispose();
     super.dispose();
@@ -197,6 +202,25 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     await QuranReadingService.updatePref('paperTheme', next);
   }
 
+  void _toggleFullscreen() {
+    setState(() => _isFullscreen = !_isFullscreen);
+    SystemChrome.setEnabledSystemUIMode(
+      _isFullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    );
+  }
+
+  void _openFontSize() {
+    showQuranFontSizeSheet(
+      context,
+      currentSize: _fontSize,
+      noteMushaf: true,
+      onSelected: (size) async {
+        setState(() => _fontSize = size);
+        await QuranReadingService.updatePref('ayahFontSize', size);
+      },
+    );
+  }
+
   void _openJump() {
     showQuranJumpSheet(
       context,
@@ -237,6 +261,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
       qariCode: _qariCode,
       audioAutoNext: _audioAutoNext,
       audioRepeat: _audioRepeat,
+      isPageMode: true,
       onTajwidChanged: (v) async {
         setState(() => _tajwidOn = v);
         await QuranReadingService.updatePref('tajwidOn', v);
@@ -317,38 +342,138 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     final surah = _surahOfPage(_currentPage);
     final juz = getJuzForPage(_currentPage);
     final screenW = MediaQuery.sizeOf(context).width;
-    final hPad = (screenW * 0.055).clamp(18.0, 34.0);
-    return Scaffold(
-      backgroundColor: _paperColor,
-      appBar: QuranReaderHeader(
-        line1: 'Halaman $_currentPage • Juz $juz',
-        line2: surahNamesLatin[surah],
-        isDark: _dark,
-        onBack: () => Navigator.of(context).pop(),
-        onPillTap: _openJump,
-        onInfo: () => showQuranSurahInfoSheet(context, surah: surah),
-        onToggleDark: _cyclePaperTheme,
-        onSettings: _openSettings,
-      ),
-      bottomNavigationBar: QuranAudioBar(isDark: _dark),
-      body: SafeArea(
-        top: false,
-        child: QuranPageView(
-          pageController: _controller,
-          isTajweed: _tajwidOn,
-          isDarkMode: _dark,
-          pageBackgroundColor: _paperColor,
-          pagePadding: EdgeInsets.symmetric(horizontal: hPad, vertical: 12),
-          twoPagePadding:
-              const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          highlights: _highlights,
-          onPageChanged: (page) {
-            setState(() => _currentPage = page);
-            unawaited(_recordPageHistory(page));
-          },
-          onWordTap: (surah, verse, _, __) => _openAyahMenu(surah, verse),
-          onAyahNumberTap: _openAyahMenu,
-          onLongPress: _openAyahMenu,
+    final scale = (_fontSize / 26.0).clamp(0.84, 1.38);
+    final baseH = _isFullscreen
+        ? (screenW * 0.08).clamp(26.0, 48.0)
+        : (screenW * 0.072).clamp(24.0, 44.0);
+    final baseTop = _isFullscreen ? 22.0 : 20.0;
+    final baseBottom = _isFullscreen ? 14.0 : 12.0;
+    final hPad = scale <= 1.0
+        ? baseH + (1.0 - scale) * 90.0
+        : (baseH - (scale - 1.0) * 28.0).clamp(14.0, baseH);
+    final extraV = scale <= 1.0 ? (1.0 - scale) * 150.0 : 0.0;
+    final pagePadding = EdgeInsets.fromLTRB(
+      hPad,
+      baseTop + extraV,
+      hPad,
+      baseBottom + extraV,
+    );
+
+    return PopScope(
+      canPop: !_isFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isFullscreen) _toggleFullscreen();
+      },
+      child: Scaffold(
+        backgroundColor: _paperColor,
+        appBar: _isFullscreen
+            ? null
+            : QuranReaderHeader(
+                line1: 'Hal. $_currentPage • Juz $juz',
+                line2: surahNamesLatin[surah],
+                isDark: _dark,
+                onBack: () => Navigator.of(context).pop(),
+                onPillTap: _openJump,
+                onFontSize: _openFontSize,
+                onInfo: () => showQuranSurahInfoSheet(context, surah: surah),
+                onFullscreen: _toggleFullscreen,
+                onToggleDark: _cyclePaperTheme,
+                onSettings: _openSettings,
+              ),
+        bottomNavigationBar:
+            _isFullscreen ? null : QuranAudioBar(isDark: _dark),
+        body: SafeArea(
+          top: _isFullscreen,
+          bottom: true,
+          child: Stack(
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final pageView = QuranPageView(
+                    pageController: _controller,
+                    isTajweed: _tajwidOn,
+                    isDarkMode: _dark,
+                    pageBackgroundColor: _paperColor,
+                    pagePadding: pagePadding,
+                    twoPagePadding:
+                        const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
+                    highlights: _highlights,
+                    bottomBarBuilder: (_, pageNum) => Padding(
+                      padding: const EdgeInsets.only(top: 10, bottom: 2),
+                      child: Text(
+                        '$pageNum',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: _dark ? Colors.white54 : MarkazColors.muted,
+                        ),
+                      ),
+                    ),
+                    onPageChanged: (page) {
+                      setState(() => _currentPage = page);
+                      unawaited(_recordPageHistory(page));
+                    },
+                    onWordTap: (surah, verse, _, __) =>
+                        _openAyahMenu(surah, verse),
+                    onAyahNumberTap: _openAyahMenu,
+                    onLongPress: _openAyahMenu,
+                  );
+                  if (scale > 1.0 && constraints.maxHeight.isFinite) {
+                    return SingleChildScrollView(
+                      child: SizedBox(
+                        height: constraints.maxHeight * scale,
+                        child: pageView,
+                      ),
+                    );
+                  }
+                  return pageView;
+                },
+              ),
+              if (_isFullscreen)
+                Positioned(
+                  top: 8,
+                  right: 12,
+                  child: Tooltip(
+                    message: 'Keluar layar penuh',
+                    child: Material(
+                      color: (_dark ? Colors.white : MarkazColors.ink)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(20),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: _toggleFullscreen,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.fullscreen_exit_rounded,
+                                size: 18,
+                                color: _dark ? Colors.white : MarkazColors.ink,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Hal. $_currentPage',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color:
+                                      _dark ? Colors.white : MarkazColors.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -54,6 +54,8 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
       !journal.sealed &&
       journal.persistenceError == null &&
       (widget.tauzi || locked);
+  bool get _useMobileSync => widget.data['mobileSync'] != false;
+  final Map<String, String> _syncedAnswers = {};
   String? problem, warningBanner;
   DateTime? deadline, hidden, retryAt;
   Timer? tick, debounce, absence;
@@ -83,6 +85,9 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
                       : q['jawabanData']
                 }
       };
+      for (final entry in initial.entries) {
+        _syncedAnswers[entry.key] = jsonEncode(entry.value);
+      }
       final data = {
         ...widget.data,
         'localDeadline': widget.data['localDeadline'] ??
@@ -292,18 +297,25 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
           await widget.api.call('/api/tauzi/submit',
               method: 'POST', body: {'jawaban': snapshot['answers']});
         await journal.acknowledge(rev, finalized: journal.sealed);
+      } else if (_useMobileSync) {
+        try {
+          final response = await widget.api.call('/api/santri/ujian/mobile-sync',
+              method: 'POST',
+              body: {'sesiId': session, ...snapshot, 'violations': violations});
+          if (response['success'] != true || response['revision'] != rev)
+            throw const PortalError(
+                'Server belum mengonfirmasi revisi jawaban ini. Draf tetap disimpan.');
+          await journal.acknowledge(rev,
+              finalized: response['finalized'] == true,
+              review: response['needsReview'] == true);
+          if (response['expired'] == true && !journal.sealed)
+            await finish('TIME_UP');
+        } on PortalError catch (e) {
+          if (e.code != 404) rethrow;
+          await _flushLegacyExam(snapshot, rev);
+        }
       } else {
-        final response = await widget.api.call('/api/santri/ujian/mobile-sync',
-            method: 'POST',
-            body: {'sesiId': session, ...snapshot, 'violations': violations});
-        if (response['success'] != true || response['revision'] != rev)
-          throw const PortalError(
-              'Server belum mengonfirmasi revisi jawaban ini. Draf tetap disimpan.');
-        await journal.acknowledge(rev,
-            finalized: response['finalized'] == true,
-            review: response['needsReview'] == true);
-        if (response['expired'] == true && !journal.sealed)
-          await finish('TIME_UP');
+        await _flushLegacyExam(snapshot, rev);
       }
       failures = 0;
       retryAt = DateTime.now().add(const Duration(seconds: 2));
@@ -316,6 +328,27 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
       sending = false;
       refresh();
     }
+  }
+
+  Future<void> _flushLegacyExam(Json snapshot, int rev) async {
+    final answersMap = obj(snapshot['answers']);
+    final pendingAck = <String, String>{};
+    for (final entry in answersMap.entries) {
+      final valMap = obj(entry.value);
+      final encoded = jsonEncode(valMap);
+      if (_syncedAnswers[entry.key] == encoded) continue;
+      await widget.api.call('/api/santri/ujian/jawab',
+          method: 'POST',
+          body: {'sesiId': session, 'soalId': entry.key, ...valMap});
+      pendingAck[entry.key] = encoded;
+    }
+    _syncedAnswers.addAll(pendingAck);
+    if (journal.sealed && journal.reason != 'SERVER_CLOSED') {
+      await widget.api.call('/api/santri/ujian/submit',
+          method: 'POST',
+          body: {'sesiId': session, 'reason': journal.reason ?? 'MANUAL'});
+    }
+    await journal.acknowledge(rev, finalized: journal.sealed);
   }
 
   Future<void> release() async {
