@@ -2,7 +2,7 @@ name: sample_aplikasi
 description: "Aplikasi Markaz Arabiyah dengan portal SIAKAD santri"
 publish_to: 'none'
 
-version: 1.0.8+11
+version: 1.0.9+12
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
