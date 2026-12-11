@@ -3,6 +3,7 @@ import 'package:adhan/adhan.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../theme/markaz_theme.dart';
+import 'prayer_reminder_card.dart';
 
 class PrayerScheduleSheet extends StatefulWidget {
   const PrayerScheduleSheet(
@@ -207,6 +208,8 @@ class _PrayerScheduleSheetState extends State<PrayerScheduleSheet> {
               for (final entry in entries)
                 _timeRow(context, entry.$1, entry.$2, entry.$3,
                     active: upcoming?.$1 == entry.$1),
+              const SizedBox(height: 8),
+              const PrayerReminderCard(compact: true),
               const SizedBox(height: 8),
               ExpansionTile(
                   tilePadding: EdgeInsets.zero,

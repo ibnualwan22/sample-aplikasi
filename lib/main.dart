@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'services/prayer_notification_service.dart';
 import 'services/push_service.dart';
 import 'theme/markaz_theme.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -19,6 +21,8 @@ void main() async {
     FirebaseMessaging.onBackgroundMessage(
         firebaseMessagingBackgroundHandler);
   }
+  await PrayerNotificationService.instance.loadSettings();
+  unawaited(PrayerNotificationService.instance.init());
   runApp(const MyApp());
 }
 

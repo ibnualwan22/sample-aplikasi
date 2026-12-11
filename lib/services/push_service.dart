@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../siakad/api.dart';
+import 'local_notification_registry.dart';
 
 /// Channel notifikasi pengumuman (Android): importance HIGH supaya tampil
 /// sebagai heads-up di layar, seperti WhatsApp. Dibuat sekali (idempotent);
@@ -151,8 +152,8 @@ class SantriPush {
 
   static const _tokenKey = 'siakad.fcm.token.v1';
 
-  static final FlutterLocalNotificationsPlugin _local =
-      FlutterLocalNotificationsPlugin();
+  static FlutterLocalNotificationsPlugin get _local =>
+      LocalNotificationRegistry.plugin;
   static bool _localInitialized = false;
 
   /// Inisialisasi Firebase. Dipanggil sekali dari main() sebelum runApp.
@@ -172,29 +173,16 @@ class SantriPush {
   Future<void> _initLocalNotifications() async {
     if (_localInitialized) return;
     _localInitialized = true;
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    await _local.initialize(
-      settings: const InitializationSettings(android: android),
-      onDidReceiveNotificationResponse: (resp) {
-        final payload = resp.payload;
-        if (payload == null || payload.isEmpty) return;
-        try {
-          final data = jsonDecode(payload) as Map<String, dynamic>;
-          pendingLink.value = resolvePengumumanDeepLink(data);
-        } catch (_) {}
-      },
-    );
-    await _createPengumumanChannel();
-    final launch = await _local.getNotificationAppLaunchDetails();
-    final payload = launch?.notificationResponse?.payload;
-    if (launch?.didNotificationLaunchApp == true &&
-        payload != null &&
-        payload.isNotEmpty) {
+    await LocalNotificationRegistry.ensureInitialized();
+    LocalNotificationRegistry.addTapHandler((payload) {
       try {
         final data = jsonDecode(payload) as Map<String, dynamic>;
+        if (data['type'] == 'prayer') return;
+        LocalNotificationRegistry.clearPendingLaunchPayload();
         pendingLink.value = resolvePengumumanDeepLink(data);
       } catch (_) {}
-    }
+    });
+    await _createPengumumanChannel();
   }
 
   static Future<void> _createPengumumanChannel() async {

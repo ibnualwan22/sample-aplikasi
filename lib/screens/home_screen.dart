@@ -21,6 +21,7 @@ import 'article_detail_screen.dart';
 import 'public_pengumuman_screen.dart';
 import '../data/articles.dart';
 import '../services/api_service.dart';
+import '../services/prayer_notification_service.dart';
 import '../services/push_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -90,7 +91,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _currentDate =
         DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(DateTime.now());
     _updateClock();
-    _determinePosition();
+    _initPrayerLocationAndNotifications();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       _updateCountdown();
       _updateClock();
@@ -277,13 +278,41 @@ class _HomeScreenState extends State<HomeScreen> {
     return n == '—' ? null : n;
   }
 
+  Future<void> _initPrayerLocationAndNotifications() async {
+    final prayerSvc = PrayerNotificationService.instance;
+    await prayerSvc.loadSettings();
+    if (!mounted) return;
+    if (prayerSvc.hasSavedLocation) {
+      setState(() {
+        _lat = prayerSvc.latitude;
+        _lng = prayerSvc.longitude;
+        _lokasiKota = prayerSvc.locationName;
+      });
+      _calcPrayer();
+    }
+    unawaited(prayerSvc.init().then((_) {
+      if (mounted) {
+        return prayerSvc.ensurePermissionPromptedOnce();
+      }
+      return Future<void>.value();
+    }));
+    if (!prayerSvc.isManualLocation) {
+      await _determinePosition();
+    }
+  }
+
   // ── GPS ────────────────────────────────────────────────────
   Future<void> _determinePosition() async {
+    final prayerSvc = PrayerNotificationService.instance;
     try {
       bool svc = await Geolocator.isLocationServiceEnabled();
       if (!svc) {
-        if (mounted) setState(() => _lokasiKota = 'Tulungrejo, Pare (GPS Off)');
+        if (mounted && !prayerSvc.hasSavedLocation) {
+          setState(() => _lokasiKota = 'Tulungrejo, Pare (GPS Off)');
+        }
         _calcPrayer();
+        unawaited(
+            prayerSvc.updateLocation(_lat, _lng, _lokasiKota, manual: false));
         return;
       }
       LocationPermission perm = await Geolocator.checkPermission();
@@ -293,8 +322,12 @@ class _HomeScreenState extends State<HomeScreen> {
           perm == LocationPermission.deniedForever) {
         final lbl =
             perm == LocationPermission.deniedForever ? 'Diblokir' : 'Ditahan';
-        if (mounted) setState(() => _lokasiKota = 'Tulungrejo, Pare ($lbl)');
+        if (mounted && !prayerSvc.hasSavedLocation) {
+          setState(() => _lokasiKota = 'Tulungrejo, Pare ($lbl)');
+        }
         _calcPrayer();
+        unawaited(
+            prayerSvc.updateLocation(_lat, _lng, _lokasiKota, manual: false));
         return;
       }
       final pos = await Geolocator.getCurrentPosition();
@@ -326,16 +359,21 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() => _lokasiKota = 'Lokasi Terdeteksi');
       }
     } catch (_) {
-      if (mounted)
+      if (mounted && !prayerSvc.hasSavedLocation)
         setState(() => _lokasiKota = 'Tulungrejo, Pare (lokasi bawaan)');
     }
     _calcPrayer();
+    unawaited(prayerSvc.updateLocation(_lat, _lng, _lokasiKota, manual: false));
   }
 
   void _showLocationDialog(BuildContext ctx) {
     showDialog(
             context: ctx,
-            builder: (_) => LocationSearchDialog(onUseGps: _determinePosition))
+            builder: (_) => LocationSearchDialog(onUseGps: () async {
+                  await PrayerNotificationService.instance
+                      .clearManualLocationFlag();
+                  unawaited(_determinePosition());
+                }))
         .then((result) {
       if (result != null && mounted) {
         final addr = result['address'] ?? {};
@@ -358,6 +396,8 @@ class _HomeScreenState extends State<HomeScreen> {
           _isLoading = true;
         });
         _calcPrayer();
+        unawaited(PrayerNotificationService.instance
+            .updateLocation(_lat, _lng, _lokasiKota, manual: true));
       }
     });
   }

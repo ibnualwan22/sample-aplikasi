@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../siakad/api.dart';
 import '../siakad/features.dart';
 import '../theme/markaz_theme.dart';
+import '../widgets/prayer_reminder_card.dart';
 import 'about_screen.dart';
 import 'references_screen.dart';
 
@@ -81,6 +82,14 @@ class SettingsScreen extends StatelessWidget {
     }
 
     return [
+      _menuTile(
+        horizontalMargin: horizontalMargin,
+        icon: Icons.notifications_active_rounded,
+        title: 'Pengingat Salat & Adzan',
+        subtitle:
+            'Notifikasi 10 menit sebelum salat dan audio adzan 5 waktu',
+        onTap: () => showPrayerReminderSettingsSheet(context),
+      ),
       _menuTile(
         horizontalMargin: horizontalMargin,
         icon: Icons.menu_book_rounded,

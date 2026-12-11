@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import '../services/prayer_notification_service.dart';
 import '../siakad/api.dart';
 import '../widgets/markaz_components.dart';
+import '../widgets/prayer_schedule_sheet.dart';
 import 'package:flutter/material.dart';
 import 'home_screen.dart';
 import 'quran_screen.dart';
@@ -13,7 +17,7 @@ class MainLayout extends StatefulWidget {
   State<MainLayout> createState() => _MainLayoutState();
 }
 
-class _MainLayoutState extends State<MainLayout> {
+class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
   // Dibuat malas agar peluncuran beranda umum (serta tes widget tanpa dotenv)
   // tidak menginisialisasi SantriApi sebelum tab SIAKAD/Akun dibuka.
   SantriApi? _api;
@@ -28,7 +32,52 @@ class _MainLayoutState extends State<MainLayout> {
   final Set<int> _visited = {0};
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    PrayerNotificationService.instance.pendingTap
+        .addListener(_handlePrayerNotificationTap);
+    if (PrayerNotificationService.instance.pendingTap.value != null) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _handlePrayerNotificationTap());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(PrayerNotificationService.instance.reschedule());
+    }
+  }
+
+  void _handlePrayerNotificationTap() {
+    final tap = PrayerNotificationService.instance.pendingTap.value;
+    if (tap == null || !mounted) return;
+    PrayerNotificationService.instance.pendingTap.value = null;
+    setState(() {
+      _visited.add(0);
+      _selectedIndex = 0;
+    });
+    final svc = PrayerNotificationService.instance;
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      constraints: BoxConstraints(
+          maxWidth: 560, maxHeight: MediaQuery.sizeOf(context).height * .92),
+      builder: (_) => PrayerScheduleSheet(
+        latitude: svc.latitude,
+        longitude: svc.longitude,
+        location: svc.locationName,
+      ),
+    );
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    PrayerNotificationService.instance.pendingTap
+        .removeListener(_handlePrayerNotificationTap);
     _api?.dispose();
     super.dispose();
   }
