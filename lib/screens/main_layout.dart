@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../services/app_update_service.dart';
 import '../services/feature_guide_service.dart';
 import '../services/prayer_notification_service.dart';
 import '../siakad/api.dart';
@@ -45,10 +46,16 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          unawaited(
-              showFeatureGuideOnceIfNeeded(context, FeatureGuideId.whatsNew));
+          unawaited(_runStartupChecks());
         }
       });
+    }
+  }
+
+  Future<void> _runStartupChecks() async {
+    final updateShown = await AppUpdateService.checkAndPromptIfNeeded(context);
+    if (!updateShown && mounted) {
+      await showFeatureGuideOnceIfNeeded(context, FeatureGuideId.whatsNew);
     }
   }
 
@@ -143,6 +150,7 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
     switch (index) {
       case 0:
         return HomeScreen(
+            isActive: _selectedIndex == 0,
             santriLoggedIn: _authenticated,
             onOpenSiakad: () => _onItemTapped(2),
             onOpenFeature: _openSiakadFeature,

@@ -177,7 +177,7 @@ class _FeatureCardState extends State<FeatureCard> {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                   side: const BorderSide(color: MarkazColors.line)),
-              clipBehavior: Clip.antiAlias,
+              clipBehavior: Clip.hardEdge,
               child: InkWell(
                   onTap: widget.onTap,
                   onHighlightChanged: (v) => setState(() => pressed = v),

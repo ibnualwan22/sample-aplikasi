@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.view.WindowManager
+import androidx.core.content.pm.PackageInfoCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -220,6 +221,26 @@ class MainActivity : FlutterActivity() {
                 saveReply = null
                 document = null
                 reply.error("picker", "Pemilih berkas tidak tersedia.", null)
+            }
+        }
+
+        MethodChannel(engine.dartExecutor.binaryMessenger, "markaz/app_info").setMethodCallHandler { call, reply ->
+            if (call.method != "getInfo") {
+                reply.notImplemented()
+                return@setMethodCallHandler
+            }
+            try {
+                val info = packageManager.getPackageInfo(packageName, 0)
+                val code = PackageInfoCompat.getLongVersionCode(info)
+                reply.success(
+                    mapOf(
+                        "versionCode" to code,
+                        "versionName" to (info.versionName ?: ""),
+                        "packageName" to packageName
+                    )
+                )
+            } catch (e: Exception) {
+                reply.error("package_info", e.message, null)
             }
         }
     }

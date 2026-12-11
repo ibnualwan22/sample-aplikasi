@@ -46,11 +46,13 @@ const kTextSec = MarkazColors.muted;
 class HomeScreen extends StatefulWidget {
   const HomeScreen(
       {super.key,
+      this.isActive = true,
       this.santriLoggedIn = false,
       this.onOpenSiakad,
       this.onOpenFeature,
       this.onOpenResults,
       this.onSantriLoaded});
+  final bool isActive;
   // Diisi MainLayout dari status login portal SIAKAD; dipakai untuk
   // memuat ulang kartu santri saat login/logout lewat portal.
   final bool santriLoggedIn;
@@ -61,7 +63,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _currentDate = '';
   String _lokasiKota = 'Mencari lokasi...';
   String _nextPrayerName = 'MEMUAT...';
@@ -74,11 +76,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   DateTime? _nextPrayerDt;
   Timer? _timer;
+  bool _appResumed = true;
+  String _cachedDailyKey = '';
+  List<(String, String)> _cachedDailyPrayers = const [];
 
   // Butir 7: carousel artikel (5 terbaru, auto-slide 5 detik).
   List<dynamic> _artikelCarousel = [];
   bool _artikelGagal = false;
-  int _artikelPage = 0;
+  final ValueNotifier<int> _artikelPageNotifier = ValueNotifier<int>(0);
   PageController? _artikelCtrl;
   Timer? _artikelTimer;
 
@@ -94,11 +99,29 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentDate =
         DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(DateTime.now());
     _updateClock();
     _initPrayerLocationAndNotifications();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _syncTimers();
+    _checkForUpdates();
+    _loadCustomShortcuts();
+    _loadSantri();
+    _loadArtikelCarousel();
+  }
+
+  bool get _timersShouldRun => widget.isActive && _appResumed;
+
+  void _syncTimers() {
+    if (!_timersShouldRun) {
+      _timer?.cancel();
+      _timer = null;
+      _artikelTimer?.cancel();
+      _artikelTimer = null;
+      return;
+    }
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
       _updateCountdown();
       _updateClock();
       prayerInfo.value = (
@@ -110,10 +133,18 @@ class _HomeScreenState extends State<HomeScreen> {
         schedule: _openPrayerSchedule,
       );
     });
-    _checkForUpdates();
-    _loadCustomShortcuts();
-    _loadSantri();
-    _loadArtikelCarousel();
+    if (_artikelCarousel.length >= 2 && _artikelTimer == null) {
+      _mulaiTimerArtikel();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed != resumed) {
+      _appResumed = resumed;
+      _syncTimers();
+    }
   }
 
   Future<void> _loadCustomShortcuts() async {
@@ -270,8 +301,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _artikelTimer?.cancel();
+    _artikelPageNotifier.dispose();
     _artikelCtrl?.dispose();
     _santriApi?.dispose();
     prayerInfo.value = (
@@ -288,6 +321,9 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void didUpdateWidget(covariant HomeScreen old) {
     super.didUpdateWidget(old);
+    if (widget.isActive != old.isActive) {
+      _syncTimers();
+    }
     if (widget.santriLoggedIn && !old.santriLoggedIn) {
       _loadSantri();
     } else if (!widget.santriLoggedIn && old.santriLoggedIn) {
@@ -519,9 +555,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
         body: SafeArea(
-            child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                children: [
+            child: CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          sliver: SliverList.list(children: [
             Row(children: [
               Expanded(
                   child: Text('Markaz Arabiyah Tech',
@@ -552,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 style:
                     const TextStyle(color: MarkazColors.muted, fontSize: 13)),
             const SizedBox(height: 8),
-            const PrayerPanel(),
+            const RepaintBoundary(child: PrayerPanel()),
             TextButton.icon(
                 onPressed: () => _showLocationDialog(context),
                 icon: const Icon(Icons.location_on_outlined, size: 18),
@@ -569,26 +607,36 @@ class _HomeScreenState extends State<HomeScreen> {
                   label: const Text('Atur')),
             ]),
             const SizedBox(height: 8),
-            _buildGridMenu(context),
+            RepaintBoundary(child: _buildGridMenu(context)),
             const SizedBox(height: 24),
             _buildSectionTitle('Artikel', context),
             const SizedBox(height: 12),
-            _buildArticleCarousel(context),
+            RepaintBoundary(child: _buildArticleCarousel(context)),
             const SizedBox(height: 24),
-            _buildSocialSection(context),
-          ])));
+            RepaintBoundary(child: _buildSocialSection(context)),
+          ]),
+        ),
+      ],
+    )));
   }
 
   Widget _dailyPrayers() {
-    final p = PrayerTimes.today(Coordinates(_lat, _lng),
-        CalculationMethod.singapore.getParameters()..madhab = Madhab.shafi);
-    final times = [
-      ('Subuh', p.fajr),
-      ('Zuhur', p.dhuhr),
-      ('Ashar', p.asr),
-      ('Maghrib', p.maghrib),
-      ('Isya', p.isha)
-    ];
+    final now = DateTime.now();
+    final cacheKey = '${now.year}-${now.month}-${now.day}|$_lat|$_lng';
+    if (_cachedDailyKey != cacheKey) {
+      final p = PrayerTimes.today(Coordinates(_lat, _lng),
+          CalculationMethod.singapore.getParameters()..madhab = Madhab.shafi);
+      final hm = DateFormat('HH:mm');
+      _cachedDailyKey = cacheKey;
+      _cachedDailyPrayers = [
+        ('Subuh', hm.format(p.fajr)),
+        ('Zuhur', hm.format(p.dhuhr)),
+        ('Ashar', hm.format(p.asr)),
+        ('Maghrib', hm.format(p.maghrib)),
+        ('Isya', hm.format(p.isha)),
+      ];
+    }
+    final times = _cachedDailyPrayers;
     return LayoutBuilder(builder: (c, box) {
       final n = MediaQuery.textScalerOf(c).scale(1) > 1.3 ? 3 : 5;
       return Wrap(spacing: 4, runSpacing: 8, children: [
@@ -610,7 +658,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 style: const TextStyle(
                                     fontSize: 12, color: MarkazColors.muted)),
                             const SizedBox(height: 4),
-                            Text(DateFormat('HH:mm').format(t.$2),
+                            Text(t.$2,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w600))
                           ])))))
@@ -682,22 +730,23 @@ class _HomeScreenState extends State<HomeScreen> {
     // ringan sehingga muat sebelum batas waktu di koneksi lambat.
     final list = await ApiService.getArticles(perPage: 10);
     if (!mounted) return;
+    _artikelPageNotifier.value = 0;
     setState(() {
       _artikelCarousel = (list ?? []).take(5).toList();
       _artikelGagal = list == null;
-      _artikelPage = 0;
     });
     _mulaiTimerArtikel();
   }
 
   void _mulaiTimerArtikel() {
     _artikelTimer?.cancel();
-    if (_artikelCarousel.length < 2) return;
+    _artikelTimer = null;
+    if (!_timersShouldRun || _artikelCarousel.length < 2) return;
     _artikelTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted) return;
+      if (!mounted || !_timersShouldRun) return;
       final c = _artikelCtrl;
       if (c == null || !c.hasClients || _artikelCarousel.isEmpty) return;
-      final next = (_artikelPage + 1) % _artikelCarousel.length;
+      final next = (_artikelPageNotifier.value + 1) % _artikelCarousel.length;
       c.animateToPage(next,
           duration: const Duration(milliseconds: 400),
           curve: Curves.easeInOut);
@@ -721,7 +770,7 @@ class _HomeScreenState extends State<HomeScreen> {
           controller: _artikelCtrl,
           itemCount: items.length,
           onPageChanged: (i) {
-            setState(() => _artikelPage = i);
+            _artikelPageNotifier.value = i;
             _mulaiTimerArtikel();
           },
           itemBuilder: (context, index) {
@@ -729,24 +778,26 @@ class _HomeScreenState extends State<HomeScreen> {
             final title = plainText(a['title']?['rendered'] ?? '');
             final img = articleImage(a);
             final rtl = isArabicText(title);
-            return Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Material(
-                color: MarkazColors.ivory,
-                borderRadius: BorderRadius.circular(14),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => Navigator.push(
-                      ctx,
-                      MaterialPageRoute(
-                          builder: (_) => ArticleDetailScreen(article: a))),
-                  child: Stack(fit: StackFit.expand, children: [
-                    if (img != null && img.isNotEmpty)
-                      CachedNetworkImage(
-                          imageUrl: img,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) =>
-                              const SizedBox.shrink()),
+            return RepaintBoundary(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Material(
+                  color: MarkazColors.ivory,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.hardEdge,
+                  child: InkWell(
+                    onTap: () => Navigator.push(
+                        ctx,
+                        MaterialPageRoute(
+                            builder: (_) => ArticleDetailScreen(article: a))),
+                    child: Stack(fit: StackFit.expand, children: [
+                      if (img != null && img.isNotEmpty)
+                        CachedNetworkImage(
+                            imageUrl: img,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 800,
+                            errorWidget: (_, __, ___) =>
+                                const SizedBox.shrink()),
                     Container(
                         decoration: const BoxDecoration(
                             gradient: LinearGradient(
@@ -779,7 +830,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                   style: const TextStyle(
                                       color: Colors.white70, fontSize: 12)),
                             ])),
-                  ]),
+                    ]),
+                  ),
                 ),
               ),
             );
@@ -787,18 +839,24 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       const SizedBox(height: 10),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        for (var i = 0; i < items.length; i++)
-          Container(
-              width: 7,
-              height: 7,
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: i == _artikelPage
-                      ? MarkazColors.gold
-                      : MarkazColors.line)),
-      ]),
+      ValueListenableBuilder<int>(
+        valueListenable: _artikelPageNotifier,
+        builder: (_, activePage, __) => Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var i = 0; i < items.length; i++)
+              Container(
+                  width: 7,
+                  height: 7,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: i == activePage
+                          ? MarkazColors.gold
+                          : MarkazColors.line)),
+          ],
+        ),
+      ),
     ]);
   }
 

@@ -407,124 +407,128 @@ class _CalendarScreenState extends State<CalendarScreen>
       ),
       body: RefreshIndicator(
         onRefresh: _fetchDufahAgenda,
-        child: ListView(
+        child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            Container(
-              color: kBgCard,
-              padding: const EdgeInsets.only(bottom: 8),
-              child: TableCalendar(
-                firstDay: DateTime.utc(2020, 1, 1),
-                lastDay: DateTime.utc(2030, 12, 31),
-                focusedDay: _focusedDay,
-                calendarFormat: _calendarFormat,
-                availableCalendarFormats: const {
-                  CalendarFormat.month: 'Bulan',
-                },
-                eventLoader: _getEventsForDay,
-                rowHeight: MediaQuery.textScalerOf(context).scale(48),
-                daysOfWeekHeight: MediaQuery.textScalerOf(context).scale(24),
-                locale: 'id_ID',
-                selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
-                onDaySelected: _onDaySelected,
-                onPageChanged: _onPageChanged,
-                daysOfWeekStyle: const DaysOfWeekStyle(
-                  weekdayStyle: TextStyle(color: kTextSec),
-                  weekendStyle: TextStyle(color: MarkazColors.danger),
-                ),
-                headerStyle: const HeaderStyle(
-                  formatButtonVisible: false,
-                  titleCentered: true,
-                  titleTextStyle:
-                      TextStyle(color: MarkazColors.ink, fontSize: 18),
-                  leftChevronIcon:
-                      Icon(Icons.chevron_left, color: MarkazColors.ink),
-                  rightChevronIcon:
-                      Icon(Icons.chevron_right, color: MarkazColors.ink),
-                ),
-                calendarBuilders: CalendarBuilders(
-                  defaultBuilder: (_, day, __) => _buildCalendarCell(
-                    day,
-                    period: period,
-                    isToday: false,
-                    isSelected: false,
-                    isOutside: false,
+          slivers: [
+            SliverToBoxAdapter(
+              child: Container(
+                color: kBgCard,
+                padding: const EdgeInsets.only(bottom: 8),
+                child: TableCalendar(
+                  firstDay: DateTime.utc(2020, 1, 1),
+                  lastDay: DateTime.utc(2030, 12, 31),
+                  focusedDay: _focusedDay,
+                  calendarFormat: _calendarFormat,
+                  availableCalendarFormats: const {
+                    CalendarFormat.month: 'Bulan',
+                  },
+                  eventLoader: _getEventsForDay,
+                  rowHeight: MediaQuery.textScalerOf(context).scale(48),
+                  daysOfWeekHeight: MediaQuery.textScalerOf(context).scale(24),
+                  locale: 'id_ID',
+                  selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
+                  onDaySelected: _onDaySelected,
+                  onPageChanged: _onPageChanged,
+                  daysOfWeekStyle: const DaysOfWeekStyle(
+                    weekdayStyle: TextStyle(color: kTextSec),
+                    weekendStyle: TextStyle(color: MarkazColors.danger),
                   ),
-                  outsideBuilder: (_, day, __) => _buildCalendarCell(
-                    day,
-                    period: period,
-                    isToday: false,
-                    isSelected: false,
-                    isOutside: true,
+                  headerStyle: const HeaderStyle(
+                    formatButtonVisible: false,
+                    titleCentered: true,
+                    titleTextStyle:
+                        TextStyle(color: MarkazColors.ink, fontSize: 18),
+                    leftChevronIcon:
+                        Icon(Icons.chevron_left, color: MarkazColors.ink),
+                    rightChevronIcon:
+                        Icon(Icons.chevron_right, color: MarkazColors.ink),
                   ),
-                  todayBuilder: (_, day, __) => _buildCalendarCell(
-                    day,
-                    period: period,
-                    isToday: true,
-                    isSelected: false,
-                    isOutside: false,
-                  ),
-                  selectedBuilder: (_, day, __) => _buildCalendarCell(
-                    day,
-                    period: period,
-                    isToday: isSameDay(day, currentNow),
-                    isSelected: true,
-                    isOutside: false,
-                  ),
-                ),
-                calendarStyle: const CalendarStyle(
-                  markersMaxCount: 1,
-                  markerDecoration: BoxDecoration(
-                      color: MarkazColors.ink, shape: BoxShape.circle),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Text(
-                'Agenda Duf\'ah Ini',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                  calendarBuilders: CalendarBuilders(
+                    defaultBuilder: (_, day, __) => _buildCalendarCell(
+                      day,
+                      period: period,
+                      isToday: false,
+                      isSelected: false,
+                      isOutside: false,
                     ),
+                    outsideBuilder: (_, day, __) => _buildCalendarCell(
+                      day,
+                      period: period,
+                      isToday: false,
+                      isSelected: false,
+                      isOutside: true,
+                    ),
+                    todayBuilder: (_, day, __) => _buildCalendarCell(
+                      day,
+                      period: period,
+                      isToday: true,
+                      isSelected: false,
+                      isOutside: false,
+                    ),
+                    selectedBuilder: (_, day, __) => _buildCalendarCell(
+                      day,
+                      period: period,
+                      isToday: isSameDay(day, currentNow),
+                      isSelected: true,
+                      isOutside: false,
+                    ),
+                  ),
+                  calendarStyle: const CalendarStyle(
+                    markersMaxCount: 1,
+                    markerDecoration: BoxDecoration(
+                        color: MarkazColors.ink, shape: BoxShape.circle),
+                  ),
+                ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 24),
-              child: _isLoading
-                  ? const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  : _failed
-                      ? MarkazState(
-                          title: 'Agenda belum dapat dimuat',
-                          message: 'Periksa koneksi lalu coba lagi.',
-                          pose: MascotPose.help,
-                          onAction: _fetchDufahAgenda)
-                      : _agendas.isEmpty
-                          ? const MarkazState(
-                              title: 'Belum ada agenda',
-                              message:
-                                  'Tidak ada kegiatan tercatat pada periode Duf\'ah ini.')
-                          : Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 4),
-                              child: Column(
-                                children: [
-                                  for (var index = 0;
-                                      index < _agendas.length;
-                                      index++)
-                                    _buildAgendaCard(
-                                      context,
-                                      _agendas[index],
-                                      index,
-                                      currentNow,
-                                    ),
-                                ],
-                              ),
-                            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text(
+                  'Agenda Duf\'ah Ini',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
             ),
+            if (_isLoading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              )
+            else if (_failed)
+              SliverToBoxAdapter(
+                child: MarkazState(
+                  title: 'Agenda belum dapat dimuat',
+                  message: 'Periksa koneksi lalu coba lagi.',
+                  pose: MascotPose.help,
+                  onAction: _fetchDufahAgenda,
+                ),
+              )
+            else if (_agendas.isEmpty)
+              const SliverToBoxAdapter(
+                child: MarkazState(
+                  title: 'Belum ada agenda',
+                  message:
+                      'Tidak ada kegiatan tercatat pada periode Duf\'ah ini.',
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                sliver: SliverList.builder(
+                  itemCount: _agendas.length,
+                  itemBuilder: (context, index) => _buildAgendaCard(
+                    context,
+                    _agendas[index],
+                    index,
+                    currentNow,
+                  ),
+                ),
+              ),
           ],
         ),
       ),

@@ -69,22 +69,24 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                             plainText(a['excerpt']?['rendered'] ?? '');
                         final image = articleImage(a);
                         final rtl = isArabicText(title);
-                        return Card(
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                    builder: (_) =>
-                                        ArticleDetailScreen(article: a))),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (image != null)
-                                  CachedNetworkImage(
-                                    imageUrl: image,
-                                    height: 180,
-                                    fit: BoxFit.cover,
+                        return RepaintBoundary(
+                          child: Card(
+                            clipBehavior: Clip.hardEdge,
+                            child: InkWell(
+                              onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          ArticleDetailScreen(article: a))),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (image != null)
+                                    CachedNetworkImage(
+                                      imageUrl: image,
+                                      height: 180,
+                                      fit: BoxFit.cover,
+                                      memCacheWidth: 800,
                                     placeholder: (context, url) =>
                                         Container(
                                             height: 180,
@@ -129,8 +131,9 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                               ],
                             ),
                           ),
-                        );
-                      },
+                        ),
+                      );
+                    },
                     ),
                   ),
       ),

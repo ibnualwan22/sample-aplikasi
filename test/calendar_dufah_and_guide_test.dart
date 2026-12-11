@@ -202,8 +202,8 @@ void main() {
       addTearDown(t.view.resetDevicePixelRatio);
 
       await t.pumpWidget(app(const MainLayout()));
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await t.pump();
-      await t.pump(const Duration(milliseconds: 500));
       await t.pump(const Duration(milliseconds: 500));
       expect(find.text('Pembaruan Aplikasi Terbaru'), findsOneWidget);
 
