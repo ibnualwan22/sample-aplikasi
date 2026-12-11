@@ -408,7 +408,7 @@ void main() {
     'Nilai',
     'Riwayat',
     'Perizinan',
-    'Ujian',
+    'Ujian Usbu\'i',
     'Tasmi’',
     'Tadrib Funun',
     'Berita Acara',
@@ -437,7 +437,7 @@ void main() {
       await t.pumpAndSettle();
       expect(t.takeException(), isNull, reason: name);
       await screenshot(t,
-          'siakad-${name.toLowerCase().replaceAll('’', '').replaceAll(' ', '-')}');
+          'siakad-${name.toLowerCase().replaceAll('’', '').replaceAll('\'', '').replaceAll(' ', '-')}');
       await t.pumpWidget(const SizedBox());
     });
   }

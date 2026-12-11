@@ -1,3 +1,4 @@
+import '../widgets/home_shortcut_sheet.dart';
 import '../widgets/prayer_schedule_sheet.dart';
 import '../widgets/markaz_components.dart';
 import '../theme/markaz_theme.dart';
@@ -21,6 +22,7 @@ import 'article_detail_screen.dart';
 import 'public_pengumuman_screen.dart';
 import '../data/articles.dart';
 import '../services/api_service.dart';
+import '../services/home_shortcut_service.dart';
 import '../services/prayer_notification_service.dart';
 import '../services/push_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -84,6 +86,8 @@ class _HomeScreenState extends State<HomeScreen> {
   // yang belum tentu siap saat State dibuat (mis. di tes widget).
   SantriApi? _santriApi;
   Json? _santriMe;
+  List<String> _customShortcutIds =
+      List<String>.of(HomeShortcutService.defaultCustomizableIds);
 
   @override
   void initState() {
@@ -105,8 +109,38 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     });
     _checkForUpdates();
+    _loadCustomShortcuts();
     _loadSantri();
     _loadArtikelCarousel();
+  }
+
+  Future<void> _loadCustomShortcuts() async {
+    try {
+      final ids = await HomeShortcutService.loadSelectedIds();
+      if (!mounted) return;
+      setState(() => _customShortcutIds = ids);
+    } catch (_) {}
+  }
+
+  Future<void> _openShortcutCustomizer() async {
+    final result = await showModalBottomSheet<List<String>>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: BoxConstraints(
+        maxWidth: 560,
+        maxHeight: MediaQuery.sizeOf(context).height * .88,
+      ),
+      builder: (_) => HomeShortcutCustomizerSheet(
+        initialIds: _customShortcutIds,
+        santriMe: _santriMe,
+      ),
+    );
+    if (result == null || !mounted) return;
+    final saved = await HomeShortcutService.saveSelectedIds(result);
+    if (!mounted) return;
+    setState(() => _customShortcutIds = saved);
   }
 
   Future<void> _checkForUpdates() async {
@@ -517,8 +551,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 label: Text(_lokasiKota, textAlign: TextAlign.center)),
             _dailyPrayers(),
             const SizedBox(height: 20),
-            Text('Ibadah & layanan',
-                style: Theme.of(context).textTheme.titleLarge),
+            Row(children: [
+              Expanded(
+                  child: Text('Ibadah & layanan',
+                      style: Theme.of(context).textTheme.titleLarge)),
+              TextButton.icon(
+                  onPressed: _openShortcutCustomizer,
+                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  label: const Text('Atur')),
+            ]),
             const SizedBox(height: 8),
             _buildGridMenu(context),
             const SizedBox(height: 24),
@@ -781,10 +822,18 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildGridMenu(BuildContext ctx) {
     void page(Widget page) =>
         Navigator.push(ctx, MaterialPageRoute(builder: (_) => page));
-    // Hanya menu selain yang sudah ada di bottom navbar (Beranda, Al-Qur'an,
-    // SIAKAD, Kalender, Akun).
+    void openSiakad(String title) {
+      if (widget.onOpenFeature != null) {
+        widget.onOpenFeature!(title);
+      } else {
+        page(SiakadPortalScreen(initialFeature: title));
+      }
+    }
+
+    // 4 menu utama tetap di posisi teratas; sisanya dapat dikustomisasi
+    // (isi dan urutannya) oleh pengguna melalui pintasan SIAKAD & layanan.
     final loggedIn = _santriMe != null || widget.santriLoggedIn;
-    final items = <(String, IconData, VoidCallback)>[
+    final fixedTopItems = <(String, IconData, VoidCallback)>[
       (
         loggedIn ? 'Daftar Ulang' : 'Pendaftaran',
         Icons.app_registration_rounded,
@@ -797,14 +846,40 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       ('Jadwal Salat', Icons.schedule_rounded, _openPrayerSchedule),
       ('Kiblat', Icons.explore_rounded, () => page(const KiblatScreen())),
-      ('Tafsir', Icons.auto_stories_rounded, () => page(const TafsirScreen())),
-      ('Denah Sakan', Icons.map_rounded, () => page(const DenahSakanScreen())),
-      (
-        'Hasil Tes',
-        Icons.fact_check_rounded,
-        widget.onOpenResults ??
-            () => page(const SiakadPortalScreen(initialFeature: 'Hasil Tes'))
-      ),
+    ];
+
+    final customItems =
+        HomeShortcutService.resolveActiveItems(_customShortcutIds, _santriMe);
+    final items = <(String, IconData, VoidCallback)>[
+      ...fixedTopItems,
+      for (final item in customItems)
+        (
+          HomeShortcutService.resolveLabel(item, _santriMe),
+          item.icon,
+          () {
+            switch (item.id) {
+              case 'tafsir':
+                page(const TafsirScreen());
+                break;
+              case 'denah_sakan':
+                page(const DenahSakanScreen());
+                break;
+              case 'pengumuman':
+                _openPengumuman();
+                break;
+              case 'hasil_tes':
+                (widget.onOpenResults ??
+                        () => page(const SiakadPortalScreen(
+                            initialFeature: 'Hasil Tes')))
+                    .call();
+                break;
+              default:
+                if (item.siakadTitle != null) {
+                  openSiakad(item.siakadTitle!);
+                }
+            }
+          },
+        ),
     ];
     return FeatureGrid(children: [
       for (final item in items)

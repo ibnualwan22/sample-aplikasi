@@ -21,6 +21,7 @@ import 'package:flutter_html/flutter_html.dart' show Html;
 import 'api.dart';
 import 'exam.dart';
 import 'exam/guard.dart';
+import 'exam/review_page.dart';
 import 'exam/recovery.dart';
 import 'scan.dart';
 import 'file_view.dart';
@@ -140,6 +141,7 @@ class _Page extends State<FeaturePage> {
         'Lapor Mukholif': 'mukholif',
         'Eksekusi Iqob': 'eksekusi-mukholif',
         'Check out': 'checkout',
+        'Ujian Usbu\'i': 'ujian',
         'Ujian': 'ujian',
         'Tauzi’ Fushul': 'me/tauzi',
         'Pengumuman': 'pengumuman',
@@ -287,13 +289,15 @@ class _Page extends State<FeaturePage> {
                   ])) ??
       false;
   Future<String?> ask(String title,
-      {String hint = '', String initial = ''}) async {
+      {String hint = '', String initial = '', bool digitsOnly = false}) async {
     String answer = initial;
     final form = GlobalKey<FormState>();
     final label = title.toLowerCase();
-    final numeric = label.contains('menit') ||
+    final numeric = digitsOnly ||
+        label.contains('menit') ||
         label.contains('bulan') ||
         label.contains('otp') ||
+        label.contains('kode akses') ||
         hint.toLowerCase().contains('enam digit');
     return showDialog<String>(
         context: context,
@@ -314,6 +318,9 @@ class _Page extends State<FeaturePage> {
                             : label.contains('whatsapp')
                                 ? TextInputType.phone
                                 : TextInputType.text,
+                        inputFormatters: numeric
+                            ? [FilteringTextInputFormatter.digitsOnly]
+                            : null,
                         decoration: InputDecoration(
                             labelText: title,
                             hintText: hint.isEmpty ? null : hint),
@@ -456,9 +463,9 @@ class _Page extends State<FeaturePage> {
         'Pengajuan check out',
         'Pantau persetujuan atau ajukan check out sesuai ketentuan.'
       ),
-      'Ujian': (
+      'Ujian Usbu\'i': (
         Icons.quiz_outlined,
-        'Ujian online',
+        'Ujian Usbu\'i',
         'Lanjutkan ujian yang tersedia dan periksa hasil yang telah dibuka.'
       ),
       'Tauzi’ Fushul': (
@@ -481,7 +488,7 @@ class _Page extends State<FeaturePage> {
         'Informasi akun',
         'Tinjau identitas dan informasi santri yang tersimpan.'
       ),
-    }[name];
+    }[name == 'Ujian' ? 'Ujian Usbu\'i' : name];
     if (content == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -664,6 +671,7 @@ class _Page extends State<FeaturePage> {
         ];
       case 'Akun':
         return profileContent();
+      case 'Ujian Usbu\'i':
       case 'Ujian':
         final exams = rows(data);
         final visible = exams
@@ -691,7 +699,8 @@ class _Page extends State<FeaturePage> {
                     u['status'] == 'MENGERJAKAN'
                         ? 'Lanjutkan ujian'
                         : 'Mulai ujian', () async {
-                  final kode = await ask('Kode akses ujian');
+                  final kode = await ask('Kode akses ujian',
+                      hint: 'Masukkan angka token', digitsOnly: true);
                   if (kode != null) {
                     var supportsMobileSync = false;
                     try {
@@ -742,26 +751,13 @@ class _Page extends State<FeaturePage> {
   }
 
   Future<void> review(Json d) async {
-    await showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        builder: (c) => SafeArea(
-                child: ListView(padding: const EdgeInsets.all(20), children: [
-              tile(d['paketNama']),
-              for (final m in rows(d['mapels']))
-                group(val(m['namaMapel'] ?? m['mapelNama']), [
-                  for (final g in rows(m['groups']))
-                    for (final q in rows(g['soalList']))
-                      ListTile(
-                          title: Html(data: q['pertanyaan']),
-                          subtitle: Text(q['statusEssay']?.toString() ??
-                              (q['isCorrect'] == true
-                                  ? 'Benar'
-                                  : q['isCorrect'] == false
-                                      ? 'Salah'
-                                      : 'Belum dinilai')))
-                ])
-            ])));
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ExamReviewPage(data: d, apiOrigin: api.origin),
+      ),
+    );
   }
 
   Future<void> external(String url) async {

@@ -94,6 +94,14 @@ class _Portal extends State<SiakadPortalScreen> {
     }
   }
 
+  Feature? _findFeature(String target) {
+    final normalized = target == 'Ujian' ? 'Ujian Usbu\'i' : target;
+    for (final f in features) {
+      if (f.title == normalized) return f;
+    }
+    return null;
+  }
+
   Future<void> identity() async {
     final data = obj(await api.call('/api/santri/me'));
     if (data['santri'] == null) {
@@ -105,9 +113,9 @@ class _Portal extends State<SiakadPortalScreen> {
       error = null;
       if (pending) {
         final target = pendingFeature ?? 'Hasil Tes';
-        final matches = features.where((f) => f.title == target).toList();
-        detail = matches.isNotEmpty ? matches.first.title : 'Hasil Tes';
-        tab = matches.isNotEmpty ? matches.first.tab : 1;
+        final match = _findFeature(target);
+        detail = match?.title ?? 'Hasil Tes';
+        tab = match?.tab ?? 1;
         pending = false;
         pendingFeature = null;
       }
@@ -171,9 +179,9 @@ class _Portal extends State<SiakadPortalScreen> {
         pendingFeature = target;
         pending = true;
       } else {
-        final matches = features.where((f) => f.title == target).toList();
-        if (matches.isNotEmpty) {
-          open(matches.first);
+        final match = _findFeature(target);
+        if (match != null) {
+          open(match);
         }
       }
     } else if (widget.isActive && !old.isActive) {
@@ -384,12 +392,13 @@ class _Portal extends State<SiakadPortalScreen> {
                                                 const Icon(Icons.quiz_outlined),
                                             title: Text(val(u['nama'])),
                                             subtitle: const Text(
-                                                'Ujian sedang aktif'),
+                                                'Ujian Usbu\'i sedang aktif'),
                                             trailing: const Icon(
                                                 Icons.chevron_right),
                                             onTap: () => open(
                                                 features.firstWhere((f) =>
-                                                    f.title == 'Ujian')))),
+                                                    f.title ==
+                                                    'Ujian Usbu\'i')))),
                                 ],
                                 const SizedBox(height: 12),
                                 SegmentedButton<int>(

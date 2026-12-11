@@ -1277,7 +1277,7 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
 
     final (secIdx, secTotal) = _sectionPosition(q);
     final rawMapel = q['namaMapel']?.toString().trim() ?? '';
-    final mapelTitle = rawMapel.isNotEmpty ? rawMapel : 'Ujian Usbu’';
+    final mapelTitle = rawMapel.isNotEmpty ? rawMapel : 'Ujian Usbu\'i';
     final isMapelRtl = rawMapel.isNotEmpty && arabicText(rawMapel);
     final lowTime = remaining > 0 && remaining < 300;
     final timerStr =
@@ -2157,7 +2157,8 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
                 ? null
                 : AppBar(
                     automaticallyImplyLeading: false,
-                    title: Text(widget.tauzi ? 'Tauzi’ Fushul' : 'Ujian Usbu’'),
+                    title:
+                        Text(widget.tauzi ? 'Tauzi’ Fushul' : 'Ujian Usbu\'i'),
                   ),
             bottomNavigationBar: activeQuestion
                 ? Column(
