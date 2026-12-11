@@ -100,7 +100,9 @@ class _Recovery extends State<ExamRecovery> {
     for (final entry in stored.entries.where((e) => e.key.startsWith(prefix))) {
       try {
         final d = obj(jsonDecode(entry.value));
-        if (d['schema'] == 2 && d['confirmed'] != true) result.add(d);
+        if (d['schema'] == 2 && d['reason'] != null && d['confirmed'] != true) {
+          result.add(d);
+        }
       } catch (_) {/* Never delete an unreadable journal. */}
     }
     return result;

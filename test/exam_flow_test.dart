@@ -254,4 +254,93 @@ void main() {
     expect(find.text('Jawaban diterima server'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+      'Server-authorized resume unseals previous LOCK_LOST, keeps original question/option order and preserves answers',
+      (t) async {
+    final api = SyncApi();
+    addTearDown(api.dispose);
+    final initialExam = {
+      'sesiId': 'resume-1',
+      'sisaWaktuDetik': 900,
+      'soal': [
+        {
+          'soalId': 'q1',
+          'tipeSoal': 'PG',
+          'pertanyaan': 'Soal Pertama',
+          'opsiList': [
+            {'id': 'o1', 'teks': 'Pilihan Satu'},
+            {'id': 'o2', 'teks': 'Pilihan Dua'},
+          ],
+        },
+        {
+          'soalId': 'q2',
+          'tipeSoal': 'ESSAY_ARAB',
+          'pertanyaan': 'Soal Kedua',
+        },
+      ],
+    };
+    final key = AnswerJournal.storageKey(api.origin.toString(), '1', 'resume-1');
+    final j = AnswerJournal(
+        key: key,
+        read: (k) => api.vault.read(key: k),
+        write: (k, v) => api.vault.write(key: k, value: v));
+    await j.restore({}, {
+      ...initialExam,
+      'running': true,
+      'localDeadline':
+          DateTime.now().subtract(const Duration(minutes: 5)).toIso8601String(),
+    });
+    await j.edit('q1', {'opsiId': 'o2'});
+    await j.seal('LOCK_LOST');
+    await j.acknowledge(j.revision, finalized: true);
+
+    // Server mengizinkan lanjut dari SIAKAD dengan urutan soal & opsi yang teracak ulang.
+    final shuffledFromServer = {
+      'sesiId': 'resume-1',
+      'sisaWaktuDetik': 1200,
+      'serverAuthorized': true,
+      'soal': [
+        {
+          'soalId': 'q2',
+          'tipeSoal': 'ESSAY_ARAB',
+          'pertanyaan': 'Soal Kedua',
+          'jawabanTeks': '',
+        },
+        {
+          'soalId': 'q1',
+          'tipeSoal': 'PG',
+          'pertanyaan': 'Soal Pertama',
+          'opsiList': [
+            {'id': 'o2', 'teks': 'Pilihan Dua'},
+            {'id': 'o1', 'teks': 'Pilihan Satu'},
+          ],
+        },
+      ],
+    };
+
+    await t.pumpWidget(app(
+        ExamPage(api: api, data: shuffledFromServer, owner: '1', tauzi: false)));
+    await t.pumpAndSettle();
+
+    // Soal pertama tetap Soal Pertama (urutan awal tidak diacak ulang), tidak langsung terkunci.
+    expect(find.text('Soal Pertama'), findsOneWidget);
+    expect(find.text('Jawaban diterima server'), findsNothing);
+    expect(find.text('Soal 1 dari 2'), findsOneWidget);
+
+    // Urutan opsi q1 tetap o1 lalu o2 (huruf A = Pilihan Satu, B = Pilihan Dua).
+    final onePos = t.getTopLeft(find.text('Pilihan Satu')).dy;
+    final twoPos = t.getTopLeft(find.text('Pilihan Dua')).dy;
+    expect(onePos, lessThan(twoPos));
+
+    // Jawaban lokal sebelumnya (o2) tetap terjaga.
+    final restoredRaw = jsonDecode((await api.vault.read(key: key))!);
+    expect(restoredRaw['reason'], isNull);
+    expect(restoredRaw['answers']['q1']['opsiId'], 'o2');
+    expect(
+        (restoredRaw['exam']['soal'] as List).map((e) => e['soalId']).toList(),
+        ['q1', 'q2']);
+
+    await t.pumpWidget(const SizedBox());
+  });
 }

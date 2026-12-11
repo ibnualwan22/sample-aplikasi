@@ -705,11 +705,12 @@ class _Page extends State<FeaturePage> {
                       if (e.code != 404) rethrow;
                       supportsMobileSync = false;
                     }
+                    final d = obj(await get('ujian/start',
+                        body: {'paketId': u['id'], 'kodeAkses': kode}));
+                    d['mobileSync'] = supportsMobileSync;
+                    d['serverAuthorized'] = true;
                     await ExamGuard.begin();
                     try {
-                      final d = obj(await get('ujian/start',
-                          body: {'paketId': u['id'], 'kodeAkses': kode}));
-                      d['mobileSync'] = supportsMobileSync;
                       await exam(d, false);
                     } finally {
                       await ExamGuard.end();

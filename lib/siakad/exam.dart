@@ -154,6 +154,16 @@ class _Exam extends State<ExamPage> with WidgetsBindingObserver {
         'tauzi': widget.tauzi
       };
       await journal.restore(initial, data);
+      if (!widget.tauzi &&
+          widget.data['serverAuthorized'] == true &&
+          journal.restoredFromDisk) {
+        final freshRemaining =
+            (widget.data['sisaWaktuDetik'] as num?)?.toInt() ?? 0;
+        if (freshRemaining > 0) {
+          await journal.resumeAuthorized(
+              freshExam: data, serverAnswers: initial);
+        }
+      }
       // Migrate old unsent drafts without deleting the original copy.
       if (journal.revision == 0 && !journal.sealed) {
         final legacy = await widget.api.vault
