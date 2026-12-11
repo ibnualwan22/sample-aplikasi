@@ -1,3 +1,4 @@
+import '../widgets/feature_guide_sheet.dart';
 import '../widgets/markaz_components.dart';
 import '../widgets/qr_brightness.dart';
 import '../theme/markaz_theme.dart';
@@ -25,6 +26,7 @@ import 'exam/review_page.dart';
 import 'exam/recovery.dart';
 import 'scan.dart';
 import 'file_view.dart';
+import '../services/feature_guide_service.dart';
 import '../services/push_service.dart';
 part 'services.dart';
 part 'feature_views.dart';
@@ -158,6 +160,14 @@ class _Page extends State<FeaturePage> {
     profile = widget.me;
     if (name == 'Tasmi’') {
       ExamGuard.setKeepScreenOn(true);
+    }
+    if (name == 'Ujian Usbu\'i' || name == 'Ujian') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(
+              showFeatureGuideOnceIfNeeded(context, FeatureGuideId.ujianUsbui));
+        }
+      });
     }
     load();
     if (name == 'QR Saya' || name == 'Pemilihan')

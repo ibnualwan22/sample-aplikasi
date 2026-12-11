@@ -7,4 +7,4 @@
      tampil sama sekali (kejadian di 1.0.6+7). Tanpa tools:keep ini,
      suara akan hilang lagi di setiap build rilis. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/three_bright_notes,@raw/adzan" />
+    tools:keep="@raw/three_bright_notes,@raw/adzan,@drawable/notif_logo" />

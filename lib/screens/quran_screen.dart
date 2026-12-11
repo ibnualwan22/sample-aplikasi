@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:qcf_quran_lite/qcf_quran_lite.dart';
 import '../config/app_config.dart';
+import '../widgets/feature_guide_sheet.dart';
 import '../widgets/markaz_components.dart';
 import '../theme/markaz_theme.dart';
 import '../services/api_service.dart';
+import '../services/feature_guide_service.dart';
 import '../services/quran_cache_service.dart';
 import '../services/quran_image_cache_manager.dart';
 import '../services/quran_reading_service.dart';
@@ -69,6 +72,11 @@ class _QuranScreenState extends State<QuranScreen>
     _loadMushafStatus();
     _loadHistory();
     _search.addListener(_changed);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(showFeatureGuideOnceIfNeeded(context, FeatureGuideId.quran));
+      }
+    });
   }
 
   /// Muat status unduh mushaf (penanda persisten + hitungan halaman
@@ -498,6 +506,14 @@ class _QuranScreenState extends State<QuranScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text("Al-Qur’an"),
+        actions: [
+          IconButton(
+            tooltip: 'Panduan Al-Qur\'an',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: () =>
+                showFeatureGuideSheet(context, FeatureGuideId.quran),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [

@@ -1,15 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../services/feature_guide_service.dart';
 import '../siakad/api.dart';
 import '../siakad/features.dart';
 import '../theme/markaz_theme.dart';
+import '../widgets/feature_guide_sheet.dart';
 import '../widgets/prayer_reminder_card.dart';
 import 'about_screen.dart';
 import 'references_screen.dart';
 
 /// Halaman Akun & Setelan: profil ringkas santri (bila masuk), aksi
 /// masuk SIAKAD (bila tamu), serta menu Referensi dan Tentang Aplikasi.
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     this.me,
@@ -26,20 +30,47 @@ class SettingsScreen extends StatelessWidget {
   final VoidCallback? onLoginTap;
 
   @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+            showFeatureGuideOnceIfNeeded(context, FeatureGuideId.settings));
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final user = obj(me?['santri']);
-    final signedIn = me != null && user.isNotEmpty && api != null;
+    final user = obj(widget.me?['santri']);
+    final signedIn =
+        widget.me != null && user.isNotEmpty && widget.api != null;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Akun')),
+      appBar: AppBar(
+        title: const Text('Akun'),
+        actions: [
+          IconButton(
+            tooltip: 'Panduan akun & pengaturan',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: () =>
+                showFeatureGuideSheet(context, FeatureGuideId.settings),
+          ),
+        ],
+      ),
       body: signedIn
           ? FeaturePage(
               key: ValueKey('akun:${val(user['id'])}'),
               name: 'Akun',
-              me: me!,
-              api: api!,
-              onChanged: onRefresh ?? () async {},
-              onLogout: onLogout,
+              me: widget.me!,
+              api: widget.api!,
+              onChanged: widget.onRefresh ?? () async {},
+              onLogout: widget.onLogout,
               footer: [
                 const SizedBox(height: 16),
                 const Divider(color: MarkazColors.line),
@@ -50,23 +81,23 @@ class SettingsScreen extends StatelessWidget {
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 24),
               children: [
-                if (onLoginTap != null)
+                if (widget.onLoginTap != null)
                   Card(
                     margin:
                         const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                     color: MarkazColors.tint,
                     child: ListTile(
-                      leading: CircleAvatar(
+                      leading: const CircleAvatar(
                         backgroundColor: MarkazColors.gold,
-                        child: const Icon(Icons.school_rounded,
-                            color: MarkazColors.ink),
+                        child:
+                            Icon(Icons.school_rounded, color: MarkazColors.ink),
                       ),
                       title: const Text('Masuk SIAKAD',
                           style: TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: const Text(
                           'Masuk dengan Nomor Induk Santri untuk melihat data akun, kelas, dan layanan.'),
                       trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: onLoginTap,
+                      onTap: widget.onLoginTap,
                     ),
                   ),
                 ..._appInfoItems(context),

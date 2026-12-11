@@ -121,6 +121,8 @@ List<ScheduledPrayerAlert> buildPrayerNotificationPlan({
   required DateTime now,
   required bool preReminderEnabled,
   required bool adzanEnabled,
+  Set<WajibPrayer>? enabledPreReminderPrayers,
+  Set<WajibPrayer>? enabledAdzanPrayers,
   int days = prayerScheduleHorizonDays,
   Duration lead = prayerReminderLead,
 }) {
@@ -145,8 +147,10 @@ List<ScheduledPrayerAlert> buildPrayerNotificationPlan({
 
     for (final (prayer, prayerTime) in entries) {
       final timeText = hm.format(prayerTime);
+      final prayerPre = enabledPreReminderPrayers?.contains(prayer) ?? true;
+      final prayerAdzan = enabledAdzanPrayers?.contains(prayer) ?? true;
 
-      if (preReminderEnabled) {
+      if (preReminderEnabled && prayerPre) {
         final reminderAt = prayerTime.subtract(lead);
         if (reminderAt.isAfter(now)) {
           final id = prayerNotificationIdStart +
@@ -172,7 +176,7 @@ List<ScheduledPrayerAlert> buildPrayerNotificationPlan({
         }
       }
 
-      if (adzanEnabled && prayerTime.isAfter(now)) {
+      if (adzanEnabled && prayerAdzan && prayerTime.isAfter(now)) {
         final id = prayerNotificationIdStart +
             dayOffset * 10 +
             prayer.slot * 2 +
@@ -217,6 +221,10 @@ class PrayerNotificationService extends ChangeNotifier {
   static const String _kHasSavedLocation = 'prayer_location_saved_v1';
   static const String _kPermissionPrompted =
       'prayer_notif_permission_prompted_v1';
+  static const String _kExactAlarmPrompted =
+      'prayer_exact_alarm_prompted_v1';
+  static const String _kPrayerPrePrefix = 'prayer_notif_pre_item_v1_';
+  static const String _kPrayerAdzanPrefix = 'prayer_notif_adzan_item_v1_';
 
   final ValueNotifier<PrayerNotificationTap?> pendingTap =
       ValueNotifier<PrayerNotificationTap?>(null);
@@ -227,6 +235,12 @@ class PrayerNotificationService extends ChangeNotifier {
 
   bool _preReminderEnabled = true;
   bool _adzanEnabled = true;
+  final Map<WajibPrayer, bool> _prayerPreEnabled = {
+    for (final p in WajibPrayer.values) p: true,
+  };
+  final Map<WajibPrayer, bool> _prayerAdzanEnabled = {
+    for (final p in WajibPrayer.values) p: true,
+  };
   double _latitude = defaultPrayerLatitude;
   double _longitude = defaultPrayerLongitude;
   String _locationName = defaultPrayerLocation;
@@ -236,6 +250,13 @@ class PrayerNotificationService extends ChangeNotifier {
 
   bool get preReminderEnabled => _preReminderEnabled;
   bool get adzanEnabled => _adzanEnabled;
+  bool isPrayerPreReminderEnabled(WajibPrayer prayer) =>
+      _prayerPreEnabled[prayer] ?? true;
+  bool isPrayerAdzanEnabled(WajibPrayer prayer) =>
+      _prayerAdzanEnabled[prayer] ?? true;
+  bool isPrayerAlertActive(WajibPrayer prayer) =>
+      (_preReminderEnabled && isPrayerPreReminderEnabled(prayer)) ||
+      (_adzanEnabled && isPrayerAdzanEnabled(prayer));
   double get latitude => _latitude;
   double get longitude => _longitude;
   String get locationName => _locationName;
@@ -248,6 +269,12 @@ class PrayerNotificationService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       _preReminderEnabled = prefs.getBool(_kPreReminder) ?? true;
       _adzanEnabled = prefs.getBool(_kAdzan) ?? true;
+      for (final prayer in WajibPrayer.values) {
+        _prayerPreEnabled[prayer] =
+            prefs.getBool('$_kPrayerPrePrefix${prayer.name}') ?? true;
+        _prayerAdzanEnabled[prayer] =
+            prefs.getBool('$_kPrayerAdzanPrefix${prayer.name}') ?? true;
+      }
       _latitude = prefs.getDouble(_kLat) ?? defaultPrayerLatitude;
       _longitude = prefs.getDouble(_kLng) ?? defaultPrayerLongitude;
       _locationName = prefs.getString(_kLocationName) ?? defaultPrayerLocation;
@@ -326,13 +353,22 @@ class PrayerNotificationService extends ChangeNotifier {
     );
   }
 
-  /// Minta izin notifikasi sekali secara otomatis saat pertama kali dipakai.
+  /// Minta izin notifikasi dan langsung arahkan ke izin alarm tepat waktu bila
+  /// belum diizinkan (dijalankan otomatis saat pertama kali dibuka).
   Future<void> ensurePermissionPromptedOnce() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(_kPermissionPrompted) == true) return;
-      await prefs.setBool(_kPermissionPrompted, true);
-      await requestNotificationPermission();
+      if (prefs.getBool(_kPermissionPrompted) != true) {
+        await prefs.setBool(_kPermissionPrompted, true);
+        await requestNotificationPermission();
+      }
+      if (prefs.getBool(_kExactAlarmPrompted) != true) {
+        await prefs.setBool(_kExactAlarmPrompted, true);
+        if ((_preReminderEnabled || _adzanEnabled) &&
+            !(await canScheduleExactAlarms())) {
+          await requestExactAlarmPermission();
+        }
+      }
     } catch (_) {}
   }
 
@@ -439,6 +475,46 @@ class PrayerNotificationService extends ChangeNotifier {
       await requestNotificationPermission();
     } else {
       await cancelActiveAdzanNotifications();
+    }
+    await reschedule();
+  }
+
+  Future<void> setPrayerPreReminder(WajibPrayer prayer, bool enabled) async {
+    await loadSettings();
+    _prayerPreEnabled[prayer] = enabled;
+    if (enabled && !_preReminderEnabled) {
+      _preReminderEnabled = true;
+    }
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('$_kPrayerPrePrefix${prayer.name}', enabled);
+      if (enabled) {
+        await prefs.setBool(_kPreReminder, true);
+      }
+    } catch (_) {}
+    if (enabled) {
+      await requestNotificationPermission();
+    }
+    await reschedule();
+  }
+
+  Future<void> setPrayerAdzan(WajibPrayer prayer, bool enabled) async {
+    await loadSettings();
+    _prayerAdzanEnabled[prayer] = enabled;
+    if (enabled && !_adzanEnabled) {
+      _adzanEnabled = true;
+    }
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('$_kPrayerAdzanPrefix${prayer.name}', enabled);
+      if (enabled) {
+        await prefs.setBool(_kAdzan, true);
+      }
+    } catch (_) {}
+    if (enabled) {
+      await requestNotificationPermission();
     }
     await reschedule();
   }
@@ -555,6 +631,14 @@ class PrayerNotificationService extends ChangeNotifier {
         now: DateTime.now(),
         preReminderEnabled: _preReminderEnabled,
         adzanEnabled: _adzanEnabled,
+        enabledPreReminderPrayers: {
+          for (final w in WajibPrayer.values)
+            if (isPrayerPreReminderEnabled(w)) w,
+        },
+        enabledAdzanPrayers: {
+          for (final w in WajibPrayer.values)
+            if (isPrayerAdzanEnabled(w)) w,
+        },
       );
 
       for (final alert in plan) {
@@ -568,6 +652,8 @@ class PrayerNotificationService extends ChangeNotifier {
                   importance: Importance.max,
                   priority: Priority.max,
                   category: AndroidNotificationCategory.reminder,
+                  largeIcon:
+                      const DrawableResourceAndroidBitmap('notif_logo'),
                   sound: const RawResourceAndroidNotificationSound(
                       prayerAdzanSoundName),
                   audioAttributesUsage: AudioAttributesUsage.notification,
@@ -587,6 +673,8 @@ class PrayerNotificationService extends ChangeNotifier {
                   importance: Importance.high,
                   priority: Priority.high,
                   category: AndroidNotificationCategory.reminder,
+                  largeIcon:
+                      const DrawableResourceAndroidBitmap('notif_logo'),
                   sound: const RawResourceAndroidNotificationSound(
                       prayerReminderSoundName),
                   styleInformation: BigTextStyleInformation(alert.body),

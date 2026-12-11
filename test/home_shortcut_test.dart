@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sample_aplikasi/screens/home_screen.dart';
+import 'package:sample_aplikasi/services/feature_guide_service.dart';
 import 'package:sample_aplikasi/services/home_shortcut_service.dart';
 import 'package:sample_aplikasi/siakad/api.dart';
 import 'package:sample_aplikasi/siakad/catalog.dart';
@@ -202,6 +203,8 @@ void main() {
     testWidgets(
         "FeaturePage displays Ujian Usbu'i and enforces digits-only token input",
         (t) async {
+      SharedPreferences.setMockInitialValues({});
+      await FeatureGuideService.markAllSeen();
       final api = _UjianTokenApi();
       addTearDown(api.dispose);
       await t.pumpWidget(app(Scaffold(

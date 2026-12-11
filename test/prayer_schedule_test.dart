@@ -68,11 +68,14 @@ void main() {
     expect(find.byType(DatePickerDialog), findsOneWidget);
     await t.tap(find.text('Batal'));
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('Waktu pendukung'), 180,
-        scrollable: find.byType(Scrollable).first);
-    await t.tap(find.text('Waktu pendukung'));
-    await t.pumpAndSettle();
     expect(find.text('Imsak'), findsOneWidget);
+    expect(find.text('Terbit'), findsOneWidget);
+    expect(find.text('Dhuha'), findsOneWidget);
+    await t.drag(find.byType(ListView).last, const Offset(0, -320));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Atur notifikasi Ashar'));
+    await t.pumpAndSettle();
+    expect(find.text('Notifikasi Ashar'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

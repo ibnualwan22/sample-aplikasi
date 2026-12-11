@@ -227,6 +227,7 @@ class SantriPush {
             channelDescription: pengumumanChannelDescription,
             importance: Importance.high,
             priority: Priority.high,
+            largeIcon: const DrawableResourceAndroidBitmap('notif_logo'),
             sound: const RawResourceAndroidNotificationSound(
                 pengumumanSoundName),
             styleInformation: BigTextStyleInformation(

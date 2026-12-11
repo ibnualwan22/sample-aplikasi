@@ -67,6 +67,9 @@
         <meta-data
             android:name="site.markazarabiyah.siakad.keep_adzan_sound"
             android:resource="@raw/adzan" />
+        <meta-data
+            android:name="site.markazarabiyah.siakad.keep_notif_logo"
+            android:resource="@drawable/notif_logo" />
 
         <!-- Receiver penjadwalan notifikasi pengingat waktu salat & audio adzan -->
         <receiver

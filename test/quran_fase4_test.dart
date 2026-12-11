@@ -3,6 +3,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sample_aplikasi/screens/quran_screen.dart';
+import 'package:sample_aplikasi/services/feature_guide_service.dart';
 import 'package:sample_aplikasi/services/quran_audio_service.dart';
 import 'package:sample_aplikasi/services/quran_reading_service.dart';
 import 'theme_flow_test.dart' show app;
@@ -12,8 +13,9 @@ void main() {
     dotenv.testLoad(fileInput: '');
   });
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    await FeatureGuideService.markAllSeen();
   });
 
   test('QuranReadingService defaults to white paper and persists history/prefs',

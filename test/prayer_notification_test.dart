@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sample_aplikasi/screens/settings_screen.dart';
+import 'package:sample_aplikasi/services/feature_guide_service.dart';
 import 'package:sample_aplikasi/services/prayer_notification_service.dart';
 import 'package:sample_aplikasi/widgets/prayer_reminder_card.dart';
 import 'package:sample_aplikasi/widgets/prayer_schedule_sheet.dart';
@@ -25,8 +26,9 @@ void main() {
     }
   });
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    await FeatureGuideService.markAllSeen();
   });
 
   test('hanya menjadwalkan 5 waktu salat (tanpa Imsak, Terbit, Dhuha)', () {
@@ -262,6 +264,94 @@ void main() {
     expect(
       find.text('Hanya untuk salat 5 waktu (Subuh, Zuhur, Ashar, Maghrib, Isya)'),
       findsOneWidget,
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  test('pengaturan per salat memfilter jadwal pengingat dan adzan', () {
+    final plan = buildPrayerNotificationPlan(
+      latitude: defaultPrayerLatitude,
+      longitude: defaultPrayerLongitude,
+      locationName: 'Tulungrejo, Pare',
+      now: DateTime(2026, 12, 11, 0, 5),
+      preReminderEnabled: true,
+      adzanEnabled: true,
+      enabledPreReminderPrayers: {WajibPrayer.fajr, WajibPrayer.maghrib},
+      enabledAdzanPrayers: {WajibPrayer.maghrib},
+      days: 1,
+    );
+
+    expect(plan, hasLength(3));
+    expect(
+      plan.any((a) =>
+          a.prayer == WajibPrayer.fajr &&
+          a.kind == PrayerAlertKind.preReminder),
+      isTrue,
+    );
+    expect(
+      plan.any(
+          (a) => a.prayer == WajibPrayer.fajr && a.kind == PrayerAlertKind.adzan),
+      isFalse,
+    );
+    expect(
+      plan.where((a) => a.prayer == WajibPrayer.maghrib),
+      hasLength(2),
+    );
+  });
+
+  testWidgets(
+      'PrayerScheduleSheet menampilkan seluruh 8 waktu dan pengaturan per waktu salat',
+      (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 900);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    await t.pumpWidget(app(
+      Scaffold(
+        body: PrayerScheduleSheet(
+          latitude: defaultPrayerLatitude,
+          longitude: defaultPrayerLongitude,
+          location: 'Tulungrejo, Pare',
+          now: () => DateTime(2026, 12, 11, 10, 0),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    for (final label in ['Imsak', 'Subuh', 'Terbit', 'Dhuha']) {
+      expect(find.text(label), findsAtLeastNWidgets(1));
+    }
+    await t.drag(find.byType(ListView).first, const Offset(0, -350));
+    await t.pumpAndSettle();
+    for (final label in ['Zuhur', 'Ashar', 'Maghrib', 'Isya']) {
+      expect(find.text(label), findsAtLeastNWidgets(1));
+    }
+
+    await t.drag(find.byType(ListView).first, const Offset(0, 350));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Atur notifikasi Subuh'));
+    await t.pumpAndSettle();
+    expect(find.text('Notifikasi Subuh'), findsOneWidget);
+    expect(find.text('Pengingat 10 menit sebelum Subuh'), findsOneWidget);
+    expect(find.text('Audio adzan saat masuk Subuh'), findsOneWidget);
+
+    await t.tap(find.text('Pengingat 10 menit sebelum Subuh'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(
+      PrayerNotificationService.instance
+          .isPrayerPreReminderEnabled(WajibPrayer.fajr),
+      isFalse,
+    );
+
+    await t.tap(find.text('Pengingat 10 menit sebelum Subuh'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(
+      PrayerNotificationService.instance
+          .isPrayerPreReminderEnabled(WajibPrayer.fajr),
+      isTrue,
     );
     expect(t.takeException(), isNull);
   });

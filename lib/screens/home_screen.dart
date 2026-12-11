@@ -1,3 +1,4 @@
+import '../widgets/feature_guide_sheet.dart';
 import '../widgets/home_shortcut_sheet.dart';
 import '../widgets/prayer_schedule_sheet.dart';
 import '../widgets/markaz_components.dart';
@@ -22,6 +23,7 @@ import 'article_detail_screen.dart';
 import 'public_pengumuman_screen.dart';
 import '../data/articles.dart';
 import '../services/api_service.dart';
+import '../services/feature_guide_service.dart';
 import '../services/home_shortcut_service.dart';
 import '../services/prayer_notification_service.dart';
 import '../services/push_service.dart';
@@ -524,6 +526,12 @@ class _HomeScreenState extends State<HomeScreen> {
               Expanded(
                   child: Text('Markaz Arabiyah Tech',
                       style: Theme.of(context).textTheme.headlineSmall)),
+              IconButton(
+                tooltip: 'Panduan beranda',
+                icon: const Icon(Icons.help_outline_rounded),
+                onPressed: () =>
+                    showFeatureGuideSheet(context, FeatureGuideId.home),
+              ),
               ValueListenableBuilder<int>(
                 valueListenable: SantriPush.unreadCount,
                 builder: (_, unread, __) => IconButton(

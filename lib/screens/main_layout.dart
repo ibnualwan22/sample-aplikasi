@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import '../services/feature_guide_service.dart';
 import '../services/prayer_notification_service.dart';
 import '../siakad/api.dart';
+import '../widgets/feature_guide_sheet.dart';
 import '../widgets/markaz_components.dart';
 import '../widgets/prayer_schedule_sheet.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +42,13 @@ class _MainLayoutState extends State<MainLayout> with WidgetsBindingObserver {
     if (PrayerNotificationService.instance.pendingTap.value != null) {
       WidgetsBinding.instance
           .addPostFrameCallback((_) => _handlePrayerNotificationTap());
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(
+              showFeatureGuideOnceIfNeeded(context, FeatureGuideId.whatsNew));
+        }
+      });
     }
   }
 

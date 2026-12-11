@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import '../widgets/feature_guide_sheet.dart';
 import '../widgets/markaz_components.dart';
 import '../theme/markaz_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/feature_guide_service.dart';
 import '../services/push_service.dart';
 import '../siakad/api.dart';
 import '../siakad/catalog.dart';
@@ -272,6 +274,13 @@ class _Portal extends State<SiakadPortalScreen> {
                 title: Text(detail ?? 'SIAKAD',
                     maxLines: 2, style: const TextStyle(fontSize: 17)),
                 actions: [
+                  if (detail == 'Ujian Usbu\'i' || detail == 'Ujian')
+                    IconButton(
+                      tooltip: 'Panduan Ujian Usbu\'i',
+                      onPressed: () => showFeatureGuideSheet(
+                          context, FeatureGuideId.ujianUsbui),
+                      icon: const Icon(Icons.help_outline_rounded),
+                    ),
                   if (signed)
                     ValueListenableBuilder<int>(
                         valueListenable: SantriPush.unreadCount,
